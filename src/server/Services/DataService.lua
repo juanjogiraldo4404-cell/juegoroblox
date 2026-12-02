@@ -12,7 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local DataService = {}
 
-local CURRENT_VERSION = 7
+local CURRENT_VERSION = 8
 
 local function defaultBoosts()
 	local boosts = {}
@@ -42,6 +42,7 @@ local function defaultProfile()
 		MaxStrength = 0, -- mayor Fuerza alcanzada (no se pierde al hacer rebirth); clasificación
 		Daily = { Streak = 0, LastClaim = 0 }, -- Streak = último día (1-7) cobrado; LastClaim = os.time() del cobro
 		RedeemedCodes = {}, -- { [CODIGO] = true }
+		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela (se reinicia con el rebirth)
 		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}
 end
@@ -98,6 +99,10 @@ local migrations = {
 		data.Daily = data.Daily or { Streak = 0, LastClaim = 0 }
 		data.RedeemedCodes = data.RedeemedCodes or {}
 		data.Missions = data.Missions or { Day = 0, List = {} }
+	end,
+	-- v7 -> v8: máquina personal de la parcela
+	[7] = function(data)
+		data.PlotMachineLevel = data.PlotMachineLevel or 0
 	end,
 }
 

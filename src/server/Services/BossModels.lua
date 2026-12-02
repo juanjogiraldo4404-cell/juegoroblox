@@ -23,7 +23,7 @@ local STYLES = {
 	Espacio = { Body = rgb(45, 40, 80), Dark = rgb(25, 20, 50), Mat = M.Slate, Eye = rgb(60, 255, 230), Scale = 1.95 },
 }
 
--- Construye el modelo en `origin` (suelo). Devuelve { Model, Body, Head, BaseColor }.
+-- Construye el modelo en `origin` (suelo). Devuelve { Model, Body, Head, Hitbox, BaseColor, Scale }.
 function BossModels.build(zone, origin: Vector3)
 	local style = STYLES[zone.Id] or STYLES.Playa
 	local s = style.Scale
@@ -150,6 +150,12 @@ function BossModels.build(zone, origin: Vector3)
 		glow(halo, rgb(160, 90, 255), 1.2, 30)
 	end
 
+	-- Hitbox invisible: caja del jefe (suelo a cuernos, brazos incluidos). Alcance de ataque y clic se miden contra
+	-- su borde (shared/BossRange.lua); el servidor la deja quieta aunque el cliente anime el resto.
+	local hitbox = P("Hitbox", BLOCK, Vector3.new(12, 25, 19), Vector3.new(-0.5, 12.5, 0), body, M.SmoothPlastic, nil, {
+		Transparency = 1, CanCollide = false, CanQuery = true, CastShadow = false,
+	})
+
 	-- Todo soldado a Body (mantiene unido el conjunto si algún día se desancla)
 	model.PrimaryPart = bodyPart
 	for _, child in model:GetChildren() do
@@ -160,7 +166,7 @@ function BossModels.build(zone, origin: Vector3)
 			weld.Parent = child
 		end
 	end
-	return { Model = model, Body = bodyPart, Head = head, BaseColor = body, Scale = s }
+	return { Model = model, Body = bodyPart, Head = head, Hitbox = hitbox, BaseColor = body, Scale = s }
 end
 
 return BossModels

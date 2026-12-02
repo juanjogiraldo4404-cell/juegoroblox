@@ -162,13 +162,17 @@ end
 
 -- Combate contra jefes
 Config.BossCombat = {
-	AttackCooldown = 0.8, -- segundos entre ataques de un jugador (validado en servidor)
-	CooldownTolerance = 0.9,
-	AttackRange = 30, -- distancia máxima jugador-jefe para atacar (validada en servidor)
-	RangeTolerance = 4, -- margen por latencia
-	AggroRange = 36, -- distancia a la que el jefe golpea a los jugadores
-	DamageFactor = 0.1, -- daño del jugador = Fuerza x DamageFactor
-	MinDamage = 1,
+	AttackCooldown = 0.8, -- segundos entre ataques de un jugador (cliente lo respeta; el servidor valida)
+	CooldownTolerance = 0.7, -- el servidor acepta ataques separados >= AttackCooldown x esto (jitter de red)
+	-- Las distancias se miden hasta el BORDE de la Part "Hitbox" del jefe (shared/BossRange.lua), no a su centro:
+	-- los jefes miden 15-35 studs (escala 1.2-1.95) y el centro del Body está a 12-20 studs de altura, así que medir
+	-- al centro hacía el alcance real distinto en cada zona.
+	AttackRange = 18, -- distancia máxima jugador-borde del jefe para atacar
+	RangeTolerance = 6, -- margen por latencia y por la animación (flotación) que solo existe en el cliente
+	ShowRange = 90, -- a esta distancia el botón ATACAR aparece (gris si aún no llegas)
+	AggroRange = 24, -- distancia (al borde) a la que el jefe golpea a los jugadores
+	DamageFactor = 0.2, -- daño del jugador = Fuerza x DamageFactor (con la Fuerza recomendada de cada zona, ~17 golpes)
+	MinDamage = 5, -- un jugador sin Fuerza no hace 1 de daño (parecía que el botón no funcionaba)
 	LootDamageShare = 0.1, -- fracción de la vida total que hay que hacer para recibir botín (si nadie llega, el que más)
 }
 
@@ -321,6 +325,43 @@ Config.Sounds = {
 	AmbienceCielo = 0, -- TODO: viento suave y coros
 	AmbienceEspacio = 0, -- TODO: zumbido espacial
 }
+
+-- Máquina personal de la parcela (banco de pesas junto a la entrada) + placa de mejora en el suelo.
+-- Pisar la placa (solo el dueño) sube el nivel: coste = BaseCost x CostGrowth^nivelActual (monedas).
+-- Bonus: multiplicador de fuerza = 1 + nivel x BonusPerLevel, que se aplica a CADA entrenamiento mientras el
+-- jugador esté dentro de SU parcela (se multiplica con el rebirth, la máquina de zona y los boosts).
+-- Se reinicia a 0 con cada rebirth (así cada rebirth vuelve a exigir la inversión; ver README).
+-- Economía (nivel: coste acumulado / multiplicador): 1: 100 / x1.5, 5: ~1.6K / x3.5, 10: ~18K / x6, 20: ~2M / x11.
+-- Para comparar: la máquina Playa x2 cuesta 1.000 y el primer rebirth pide 10.000 monedas.
+Config.PlotMachine = {
+	BaseCost = 100,
+	CostGrowth = 1.6,
+	BonusPerLevel = 0.5,
+	MaxLevel = 20,
+	PlateCooldown = 1, -- segundos entre usos de la placa por jugador (debounce del servidor)
+	StageEvery = 5, -- el aspecto cambia cada N niveles
+	-- Aspecto por etapa (0 = niveles 0-4, 1 = 5-9...): material y color de los discos, tamaño, discos por lado, brillo
+	Stages = {
+		[0] = { Name = "Hierro", Color = Color3.fromRGB(95, 100, 110), Material = Enum.Material.Metal, Disc = 2.6, Count = 1, Glow = false },
+		[1] = { Name = "Bronce", Color = Color3.fromRGB(190, 120, 70), Material = Enum.Material.Metal, Disc = 3.0, Count = 2, Glow = false },
+		[2] = { Name = "Plata", Color = Color3.fromRGB(205, 210, 222), Material = Enum.Material.DiamondPlate, Disc = 3.4, Count = 2, Glow = false },
+		[3] = { Name = "Oro", Color = Color3.fromRGB(255, 205, 70), Material = Enum.Material.Metal, Disc = 3.8, Count = 3, Glow = true },
+		[4] = { Name = "Titán", Color = Color3.fromRGB(90, 255, 230), Material = Enum.Material.Neon, Disc = 4.2, Count = 3, Glow = true },
+	},
+}
+
+function Config.getPlotMachineCost(level: number): number
+	return math.floor(Config.PlotMachine.BaseCost * Config.PlotMachine.CostGrowth ^ level)
+end
+
+function Config.getPlotMachineMultiplier(level: number): number
+	return 1 + level * Config.PlotMachine.BonusPerLevel
+end
+
+function Config.getPlotMachineStage(level: number): any
+	local stage = math.min(math.floor(level / Config.PlotMachine.StageEvery), #Config.PlotMachine.Stages)
+	return Config.PlotMachine.Stages[stage], stage
+end
 
 -- Rebirth. El rebirth n (n = rebirths actuales) exige:
 --   monedas >= BaseCost x CostFactor^n, fuerza >= BaseStrength x StrengthFactor^n

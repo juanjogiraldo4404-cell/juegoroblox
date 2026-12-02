@@ -88,6 +88,7 @@ local function onRebirth(player)
 	data.Coins = 0
 	data.UnlockedMachines = { [Config.DefaultMachineId] = true }
 	data.CurrentMachine = Config.DefaultMachineId
+	data.PlotMachineLevel = 0 -- la máquina personal también se reinicia (IncomeService.push repinta la parcela)
 
 	TrainingService.syncStats(player)
 	ZoneService.pushState(player)

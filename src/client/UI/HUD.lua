@@ -299,15 +299,41 @@ function HUD.init()
 	buttonScale = trainButton:FindFirstChildOfClass("UIScale")
 	trainButton.Activated:Connect(requestTrain)
 
-	-- Clic/tap en pantalla (ignora lo que ya procesó la UI, como el botón)
+	-- Clic izquierdo / tap CORTO en pantalla = entrenar. Se decide al SOLTAR y solo si fue un toque (poco tiempo y
+	-- casi sin movimiento): un arrastre con el dedo (girar la cámara) o el clic derecho nunca entrenan. No se usa
+	-- ContextActionService ni Sink, así que la entrada sigue llegando al control de cámara de Roblox.
+	local TAP_MAX_TIME, TAP_MAX_MOVE = 0.3, 12
+	local presses = {} -- [clave] = { Position, Time } de pulsaciones que empezaron sobre el mundo (no procesadas por la UI)
+	local function pressKey(input)
+		return if input.UserInputType == Enum.UserInputType.Touch then input else "Mouse1"
+	end
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed then
 			return
 		end
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			lastPointer = { position = input.Position, time = os.clock() }
-			requestTrain()
+			presses[pressKey(input)] = { Position = Vector2.new(input.Position.X, input.Position.Y), Time = os.clock() }
 		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+			return
+		end
+		local key = pressKey(input)
+		local press = presses[key]
+		presses[key] = nil
+		if not press or os.clock() - press.Time > TAP_MAX_TIME then
+			return
+		end
+		local released = Vector2.new(input.Position.X, input.Position.Y)
+		if (released - press.Position).Magnitude > TAP_MAX_MOVE then
+			return
+		end
+		if BossController.tryClickAttack(released) then
+			return -- el toque fue sobre un jefe: ataca, no entrena
+		end
+		lastPointer = { position = input.Position, time = os.clock() }
+		requestTrain()
 	end)
 
 	Remotes.getEvent("StatsChanged").OnClientEvent:Connect(onStatsChanged)

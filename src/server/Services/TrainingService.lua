@@ -32,9 +32,24 @@ function TrainingService.getRebirthMultiplier(data): number
 	return 1 + Config.Rebirth.StrengthBonusPerRebirth * data.Rebirths
 end
 
+-- Multiplicador de la máquina personal de la parcela: solo cuenta mientras el jugador está dentro de SU parcela.
+-- PlotService registra el comprobador de posición (evita que TrainingService dependa de PlotService).
+local plotChecker = nil
+function TrainingService.setPlotChecker(fn)
+	plotChecker = fn
+end
+
+function TrainingService.getPlotMachineMultiplier(player, data): number
+	if (data.PlotMachineLevel or 0) > 0 and plotChecker and plotChecker(player) then
+		return Config.getPlotMachineMultiplier(data.PlotMachineLevel)
+	end
+	return 1
+end
+
 -- Multiplicador total de fuerza (punto único de extensión: rebirth, boosts, etc.)
 function TrainingService.getStrengthMultiplier(player, data): number
 	local mult = TrainingService.getRebirthMultiplier(data) * TrainingService.getMachineMultiplier(data)
+		* TrainingService.getPlotMachineMultiplier(player, data)
 	if BoostService.isActive(player, "StrengthX2") then
 		mult *= Config.Boosts.StrengthX2.Multiplier
 	end

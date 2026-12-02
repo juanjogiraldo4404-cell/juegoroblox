@@ -56,9 +56,9 @@ end
 -- Colores de los materiales de terreno (texturas más vivas y limpias)
 local function paintTerrain()
 	local colors = {
-		[M.Grass] = rgb(98, 196, 82), [M.LeafyGrass] = rgb(62, 165, 72), [M.Sand] = rgb(244, 220, 152),
-		[M.Sandstone] = rgb(226, 188, 120), [M.Basalt] = rgb(52, 46, 54), [M.CrackedLava] = rgb(235, 95, 28),
-		[M.Snow] = rgb(246, 251, 255), [M.Glacier] = rgb(172, 228, 252), [M.Ice] = rgb(150, 214, 255),
+		[M.Grass] = rgb(106, 160, 88), [M.LeafyGrass] = rgb(78, 130, 74), [M.Sand] = rgb(228, 208, 160),
+		[M.Sandstone] = rgb(212, 178, 126), [M.Basalt] = rgb(58, 52, 58), [M.CrackedLava] = rgb(232, 100, 34),
+		[M.Snow] = rgb(240, 246, 252), [M.Glacier] = rgb(176, 220, 244), [M.Ice] = rgb(156, 208, 244),
 		[M.Asphalt] = rgb(46, 44, 72), [M.Slate] = rgb(92, 98, 118), [M.Rock] = rgb(118, 112, 122),
 		[M.Mud] = rgb(112, 82, 58), [M.Cobblestone] = rgb(146, 138, 130), [M.Limestone] = rgb(232, 218, 188),
 		[M.Salt] = rgb(250, 250, 255), [M.Pavement] = rgb(186, 186, 196), [M.Ground] = rgb(130, 100, 70),
@@ -66,7 +66,7 @@ local function paintTerrain()
 	for material, color in colors do
 		terrain:SetMaterialColor(material, color)
 	end
-	terrain.WaterColor = rgb(60, 190, 230)
+	terrain.WaterColor = rgb(70, 170, 210)
 	terrain.WaterTransparency = 0.75
 	terrain.WaterReflectance = 0.6
 	terrain.WaterWaveSize = 0.25
@@ -172,18 +172,41 @@ local function isClear(ctx, x: number, z: number): boolean
 	return true
 end
 
+-- Altura real del terreno en (x, z) con un raycast hacia abajo (solo Terrain). Devuelve nil si no hay suelo
+-- (vacío bajo las islas flotantes) o si lo que hay es agua: así no queda decoración flotando ni bajo el mar.
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Include
+rayParams.IgnoreWater = false
+
+local function terrainY(x: number, z: number): number?
+	rayParams.FilterDescendantsInstances = { terrain }
+	local result = Workspace:Raycast(Vector3.new(x, 150, z), Vector3.new(0, -300, 0), rayParams)
+	if not result or result.Material == M.Water then
+		return nil
+	end
+	return result.Position.Y
+end
+
 -- Llama fn(Vector3 suelo) en `count` posiciones libres. zMin/zMax limitan |z| (por defecto la zona jugable).
+-- La altura sale del terreno real (raycast); si por algún motivo no hay hit se descarta el punto.
 local function scatter(ctx, count: number, fn, zAbsMin: number?, zAbsMax: number?)
 	local rng = ctx.Rng
 	local placed, tries = 0, 0
-	while placed < count and tries < count * 12 do
+	local fallback = false -- si el raycast nunca acierta (terreno aún sin consultar) se usa la altura analítica
+	while placed < count and tries < count * 16 do
 		tries += 1
+		if tries == 30 and placed == 0 then
+			fallback = true
+		end
 		local x = rng:NextNumber(ctx.X0 + 4, ctx.X1 - 4)
 		local zAbs = rng:NextNumber(zAbsMin or 8, zAbsMax or 56)
 		local z = if rng:NextNumber() < 0.5 then -zAbs else zAbs
 		if isClear(ctx, x, z) then
-			placed += 1
-			fn(Vector3.new(x, groundY(ctx, x, z), z))
+			local y = if fallback then groundY(ctx, x, z) else terrainY(x, z)
+			if y then
+				placed += 1
+				fn(Vector3.new(x, y, z))
+			end
 		end
 	end
 end
@@ -376,7 +399,10 @@ local function decorPlaya(ctx)
 	scatter(ctx, 26, function(p) Props.palm(decor, p, rng) end, 8, 56)
 	scatter(ctx, 6, function(p) Props.umbrella(decor, p, rng) end, 10, 32)
 	scatter(ctx, 9, function(p) Props.rock(decor, p, rng, rgb(150, 145, 150)) end, 8, 56)
-	scatter(ctx, 8, function(p) Props.bush(decor, p, rng, rgb(70, 170, 80)) end, 14, 56)
+	scatter(ctx, 8, function(p) Props.bush(decor, p, rng, rgb(84, 134, 80)) end, 14, 56)
+	scatter(ctx, 30, function(p) Props.grass(decor, p, rng, rgb(150, 160, 96)) end, 8, 56)
+	scatter(ctx, 10, function(p) Props.pebbles(decor, p, rng, rgb(190, 176, 150)) end, 8, 56)
+	scatter(ctx, 4, function(p) Props.log(decor, p, rng) end, 10, 50)
 	Props.pier(decor, ctx.X0 + 120, 40, 14)
 	for _ = 1, 8 do
 		Props.buoy(decor, Vector3.new(rng:NextNumber(ctx.X0 + 10, ctx.X1 - 10), -0.5, rng:NextNumber(70, 120)))
@@ -396,6 +422,9 @@ local function decorSelva(ctx)
 	scatter(ctx, 22, function(p) Props.flower(decor, p, rng) end, 9, 50)
 	scatter(ctx, 9, function(p) Props.mushroom(decor, p, rng) end, 12, 56)
 	scatter(ctx, 12, function(p) Props.rock(decor, p, rng, rgb(110, 118, 105)) end, 9, 58)
+	scatter(ctx, 50, function(p) Props.grass(decor, p, rng) end, 9, 58)
+	scatter(ctx, 6, function(p) Props.log(decor, p, rng) end, 10, 56)
+	scatter(ctx, 8, function(p) Props.pebbles(decor, p, rng) end, 9, 56)
 	-- Ruinas ancestrales junto al jefe
 	for i = -2, 2 do
 		if i ~= 0 then
@@ -445,6 +474,7 @@ local function decorGlaciar(ctx)
 	scatter(ctx, 5, function(p) Props.snowman(decor, p, rng) end, 12, 50)
 	scatter(ctx, 14, function(p) Props.iceCrystal(decor, p, rng) end, 10, 56)
 	scatter(ctx, 8, function(p) Props.rock(decor, p, rng, rgb(150, 160, 175)) end, 9, 58)
+	scatter(ctx, 8, function(p) Props.pebbles(decor, p, rng, rgb(150, 156, 166)) end, 9, 56)
 	scatter(ctx, 14, function(p)
 		local s = rng:NextNumber(3, 6)
 		Props.part(decor, "Nieve", Enum.PartType.Ball, Vector3.new(s * 1.6, s * 0.7, s * 1.4), CFrame.new(p + Vector3.new(0, 0.2, 0)), Color3.new(1, 1, 1), M.Snow, { CanCollide = false, CastShadow = false })
@@ -453,7 +483,8 @@ end
 
 local function decorCielo(ctx)
 	local rng, decor = ctx.Rng, ctx.Decor
-	scatter(ctx, 16, function(p) Props.bush(decor, p, rng, rgb(120, 215, 150)) end, 9, 62)
+	scatter(ctx, 16, function(p) Props.bush(decor, p, rng, rgb(116, 184, 134)) end, 9, 62)
+	scatter(ctx, 40, function(p) Props.grass(decor, p, rng, rgb(124, 180, 120)) end, 9, 62)
 	scatter(ctx, 28, function(p) Props.flower(decor, p, rng) end, 9, 62)
 	for _ = 1, 10 do -- nubes altas
 		Props.cloud(decor, Vector3.new(rng:NextNumber(ctx.X0, ctx.X1), rng:NextNumber(22, 46), (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(45, 110)), rng, rng:NextNumber(0.9, 1.6))
@@ -463,7 +494,7 @@ local function decorCielo(ctx)
 	end
 	for _, top in ctx.SmallIslands or {} do -- islas flotantes con árbol
 		Props.jungleTree(decor, top + Vector3.new(0, -0.5, 0), rng)
-		Props.bush(decor, top + Vector3.new(4, -0.5, 2), rng, rgb(120, 215, 150))
+		Props.bush(decor, top + Vector3.new(4, -0.5, 2), rng, rgb(116, 184, 134))
 	end
 	Props.rainbow(decor, Vector3.new(ctx.X0 + 135, 0, 0), 28)
 	-- Columnas de mármol
@@ -663,7 +694,7 @@ function WorldBuilder.buildSpawn(parent: Instance): SpawnLocation
 	spawn.Color = rgb(245, 245, 255)
 	spawn.TopSurface = Enum.SurfaceType.Smooth
 	spawn.Parent = parent
-	local ring = Props.part(parent, "SpawnAnillo", Enum.PartType.Cylinder, Vector3.new(0.3, 12, 12), CFrame.new(15, 0.1, 0) * CFrame.Angles(0, 0, math.rad(90)), rgb(60, 225, 235), M.Neon, { CanCollide = false, CastShadow = false })
+	local ring = Props.part(parent, "SpawnAnillo", Enum.PartType.Cylinder, Vector3.new(0.3, 12, 12), CFrame.new(15, 0.13, 0) * CFrame.Angles(0, 0, math.rad(90)), rgb(60, 225, 235), M.Neon, { CanCollide = false, CastShadow = false })
 	Props.addLight(ring, rgb(60, 225, 235), 0.8, 18)
 	return spawn
 end
@@ -700,7 +731,7 @@ function WorldBuilder.buildBase(origin: Vector3, totalX: number, totalZ: number,
 		Props.lamp(decor, Vector3.new(x, 0, z0 + 2), neon)
 	end
 	for x = x0 + 5, x1 - 5, 7 do
-		Props.bush(decor, Vector3.new(x, 0, z0 + 7), rng, rgb(55, 150, 70))
+		Props.bush(decor, Vector3.new(x, 0, z0 + 7), rng, rgb(70, 124, 74))
 	end
 	for _ = 1, 14 do
 		Props.flower(decor, Vector3.new(rng:NextNumber(x0 + 4, x1 - 4), 0, z0 + rng:NextNumber(10, 16)), rng)

@@ -15,6 +15,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Toast = require(script.Parent.UI.Toast)
 local Sfx = require(script.Parent.Sfx)
+local CameraGuard = require(script.Parent.CameraGuard)
 
 local Cinematics = {}
 
@@ -92,24 +93,14 @@ local function addEffect(ctx, className: string, props)
 	return effect
 end
 
--- Desactiva los controles del jugador (se reactivan en la limpieza)
+-- Desactiva los controles del jugador (CameraGuard.release() los reactiva al terminar)
 local function disableControls(ctx)
-	local ok, controls = pcall(function()
-		local module = player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 5)
-		return require(module):GetControls()
-	end)
-	if ok and controls then
-		controls:Disable()
-		ctx.track(function()
-			controls:Enable()
-		end)
-	end
+	CameraGuard.disableControls()
 end
 
 -- Cámara scriptable: camFn(elapsed) -> CFrame, fov. Aplica ctx.Shake. Restaura al limpiar.
 local function startCamera(ctx, camFn)
 	local camera = Workspace.CurrentCamera
-	local previousFov = camera.FieldOfView
 	camera.CameraType = Enum.CameraType.Scriptable
 	local elapsed = 0
 	local conn = RunService.RenderStepped:Connect(function(dt)
@@ -133,8 +124,7 @@ local function startCamera(ctx, camFn)
 	end)
 	ctx.track(function()
 		conn:Disconnect()
-		camera.CameraType = Enum.CameraType.Custom
-		camera.FieldOfView = previousFov
+		-- CameraType, CameraSubject, FieldOfView y controles los restaura CameraGuard.release() (play)
 	end)
 end
 
@@ -639,24 +629,27 @@ local function play(item)
 	end
 
 	local ctx = newContext()
-	local group = Instance.new("CanvasGroup")
-	group.Size = UDim2.fromScale(1, 1)
-	group.BackgroundTransparency = 1
-	group.Parent = screen
-	ctx.track(group)
-	disableControls(ctx)
-
+	CameraGuard.acquire() -- se libera SIEMPRE más abajo (restaura cámara, sujeto y controles)
 	local ok, err = pcall(function()
+		local group = Instance.new("CanvasGroup")
+		group.Size = UDim2.fromScale(1, 1)
+		group.BackgroundTransparency = 1
+		group.Parent = screen
+		ctx.track(group)
+		disableControls(ctx)
+
 		local at = run(ctx, group, item, def, rarity)
 		at(duration - FADE_OUT)
+		-- Desvanecer antes de limpiar
+		tween(group, FADE_OUT, { GroupTransparency = 1 })
+		task.wait(FADE_OUT)
 	end)
 	if not ok then
 		warn("[Cinematics] " .. tostring(err))
 	end
-	-- Desvanecer y limpiar siempre (también si hubo error)
-	tween(group, FADE_OUT, { GroupTransparency = 1 })
-	task.wait(FADE_OUT)
-	ctx.cleanup()
+	-- Limpieza garantizada (también si hubo error): efectos, GUI, conexiones y después la cámara/controles
+	pcall(ctx.cleanup)
+	CameraGuard.release()
 end
 
 local function processQueue()

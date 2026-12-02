@@ -53,6 +53,7 @@ if RunService:IsServer() then
 	Remotes.getEvent("ZoneStateChanged") -- servidor -> cliente: { DiscoveredZones, UnlockedMachines, CurrentMachine }
 	Remotes.getEvent("TeleportToZone") -- cliente -> servidor: zoneId
 	Remotes.getEvent("AttackBoss") -- cliente -> servidor: zoneId del jefe
+	Remotes.getEvent("BossDamage") -- servidor -> atacante: { ZoneId, Damage, Position, Killed } (número flotante)
 	Remotes.getEvent("LootCinematic") -- servidor -> cliente: { Uid, ItemId, Rarity, ZoneId, Placed }
 	Remotes.getEvent("ServerAnnouncement") -- servidor -> todos: { Text, Rarity }
 	Remotes.getEvent("InventoryChanged") -- servidor -> cliente: { Inventory, PlotItems, Slots, IncomePerSecond }

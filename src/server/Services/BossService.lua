@@ -10,6 +10,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
+local BossRange = require(ReplicatedStorage.Shared.BossRange)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local LootService = require(script.Parent.LootService)
@@ -24,10 +25,12 @@ local BossService = {}
 local attackRemote = Remotes.getEvent("AttackBoss")
 local announceRemote = Remotes.getEvent("ServerAnnouncement")
 local notifyRemote = Remotes.getEvent("Notify")
+local damageRemote = Remotes.getEvent("BossDamage")
 
 local combat = Config.BossCombat
 local bosses = {} -- [zoneId] = estado del jefe
 local lastAttack = {} -- [Player] = os.clock()
+local lastFarNotice = {} -- [Player] = os.clock() del último aviso "demasiado lejos"
 local bossesFolder
 
 local function notify(player, text: string, kind: string)
@@ -52,6 +55,7 @@ local function buildModel(boss)
 	local def, zone = boss.Def, boss.Zone
 	local built = BossModels.build(zone, boss.Position)
 	local model, body, head, base, s = built.Model, built.Body, built.Head, built.BaseColor, built.Scale
+	boss.Hitbox = built.Hitbox
 
 	-- Cartel: nombre y barra de vida
 	local gui = Instance.new("BillboardGui")
@@ -233,7 +237,13 @@ local function onAttack(player, zoneId)
 	if lastAttack[player] and now - lastAttack[player] < combat.AttackCooldown * combat.CooldownTolerance then
 		return
 	end
-	if (root.Position - boss.Body.Position).Magnitude > combat.AttackRange + combat.RangeTolerance then
+	-- Distancia al borde de la Hitbox (no al centro del modelo)
+	local distance = BossRange.distance(root.Position, boss.Hitbox)
+	if distance > combat.AttackRange + combat.RangeTolerance then
+		if not lastFarNotice[player] or now - lastFarNotice[player] > 1.5 then
+			lastFarNotice[player] = now
+			notify(player, ("Estás demasiado lejos de %s: acércate"):format(boss.Def.Name), "Error")
+		end
 		return
 	end
 	lastAttack[player] = now
@@ -245,6 +255,13 @@ local function onAttack(player, zoneId)
 	updateBar(boss)
 	flash(boss, Color3.new(1, 1, 1))
 	Sfx.fire(player, "BossHit")
+	-- Feedback al atacante: número flotante en el punto del jefe más cercano a él
+	damageRemote:FireClient(player, {
+		ZoneId = zoneId,
+		Damage = damage,
+		Position = BossRange.closestPoint(root.Position, boss.Hitbox) + Vector3.new(0, 3, 0),
+		Killed = boss.Health <= 0,
+	})
 
 	if boss.Health <= 0 then
 		onDefeated(boss)
@@ -262,7 +279,7 @@ local function bossStep()
 			local hitAny = false
 			for _, player in Players:GetPlayers() do
 				local root = getRoot(player)
-				if root and (root.Position - boss.Body.Position).Magnitude <= combat.AggroRange then
+				if root and BossRange.distance(root.Position, boss.Hitbox) <= combat.AggroRange then
 					local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
 					humanoid:TakeDamage(boss.Def.Damage)
 					hitAny = true
@@ -308,6 +325,7 @@ function BossService.init()
 	attackRemote.OnServerEvent:Connect(onAttack)
 	Players.PlayerRemoving:Connect(function(player)
 		lastAttack[player] = nil
+		lastFarNotice[player] = nil
 		for _, boss in bosses do
 			boss.Damage[player] = nil
 		end
