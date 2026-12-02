@@ -32,6 +32,7 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local ItemSkins = require(ReplicatedStorage.Shared.ItemSkins)
 local DataService = require(script.Parent.DataService)
 local IncomeService = require(script.Parent.IncomeService)
 local WorldBuilder = require(script.Parent.WorldBuilder)
@@ -264,27 +265,25 @@ local function pedestalLayout(floorSize: Vector3, slots: number): ({ Vector2 }, 
 	return positions, spacing
 end
 
--- Modelo simple de un objeto sobre un pedestal (position = centro de la cara superior del pedestal)
+-- Skin del objeto sobre un pedestal (position = centro de la cara superior del pedestal). Una Part invisible en el
+-- centro lleva el cartel, las partículas y la luz; el modelito (shared/ItemSkins) va encima del pedestal.
 local function buildItem(plot, def, position: Vector3)
 	local rarity = Config.Rarities[def.Rarity]
 	local visual = Config.PlotVisuals[def.Rarity]
 	local size = visual.Size
-	local center = position + Vector3.new(0, size / 2 + 0.4, 0)
-	local cf = plot.Floor.CFrame.Rotation + center
-	local partSize = Vector3.new(size, size, size)
-	if visual.Shape == Enum.PartType.Cylinder then
-		partSize = Vector3.new(size * 0.8, size, size) -- eje X = altura
-		cf *= CFrame.Angles(0, 0, math.rad(90))
-	elseif def.Rarity == "Legendario" then
-		cf *= CFrame.Angles(math.rad(45), math.rad(45), 0) -- cubo apoyado en una arista
-	end
+	local base = plot.Floor.CFrame.Rotation + position + Vector3.new(0, 0.15, 0)
+	local skin = ItemSkins.build(def.Id, size * 1.25, rarity.UiColor)
+	skin:PivotTo(base * CFrame.Angles(0, math.rad(90), 0)) -- el frente de la skin (-X) mira al frente de la parcela
+	skin.Parent = plot.Content
 
-	local part = makePart(def.Name, partSize, cf, rarity.Color, visual.Material, plot.Content)
-	part.Shape = visual.Shape
+	local part = makePart(def.Name, Vector3.new(size, size, size), base + Vector3.new(0, size / 2 + 0.4, 0), rarity.Color, SP, plot.Content)
+	part.Transparency = 1
 	part.CanCollide = false
+	part.CanQuery = false
+	part.CanTouch = false
 	part:SetAttribute("Rarity", def.Rarity)
 
-	local labels = makeBillboard(part, Vector3.new(0, size / 2 + 2, 0), 170, 48, 70)
+	local labels = makeBillboard(part, Vector3.new(0, size * 0.75 + 2, 0), 170, 48, 70)
 	labels[1].Text = def.Name
 	labels[1].TextColor3 = rarity.UiColor
 	labels[2].Text = ("$%s/s"):format(NumberFormat.format(def.Income))

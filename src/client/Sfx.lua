@@ -13,7 +13,7 @@ local Sfx = {}
 -- Sonidos integrados en el cliente de Roblox (rbxasset://) que se usan mientras Config.Sounds[clave] sea 0,
 -- para que el combate y las compras ya suenen sin subir assets. Subir el mp3 y pegar el id los sustituye.
 local FALLBACKS = {
-	BossHit = "rbxasset://sounds/swordslash.wav",
+	BossDefeated = "rbxasset://sounds/victory.wav", -- al derrotar a un jefe (golpear ya no suena)
 	Purchase = "rbxasset://sounds/electronicpingshort.wav",
 	Train = "rbxasset://sounds/action_get_up.mp3", -- resoplido de esfuerzo en cada repetición del press
 }

@@ -628,6 +628,205 @@ local function decorWallFoot(ctx)
 	end
 end
 
+-- Monumento grande de cada zona, en el lado del camino opuesto a la arena del jefe (z = -Side): faro y castillo de
+-- arena, templo escalonado, calavera de obsidiana, iglú y arco de hielo, templo dorado con globos, cohete y antena.
+local LANDMARKS = {}
+
+local function lp(ctx, name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, opts)
+	return Props.part(ctx.Decor, name, shape, size, cf, color, material or SP, opts or { CastShadow = false })
+end
+local BLOCK, BALLS, CYL, WEDGE = Enum.PartType.Block, Enum.PartType.Ball, Enum.PartType.Cylinder, Enum.PartType.Wedge
+local UPRIGHT = CFrame.Angles(0, 0, math.rad(90)) -- cilindro vertical
+local DECO = { CanCollide = false, CastShadow = false }
+
+LANDMARKS.Playa = function(ctx, z)
+	-- Faro a rayas rojo/blanco con luz giratoria (neón) en la orilla
+	local x = ctx.X0 + 95
+	for i = 0, 5 do
+		lp(ctx, "Faro", CYL, Vector3.new(4, 8 - i * 0.4, 8 - i * 0.4), CFrame.new(x, 2 + i * 4, z) * UPRIGHT, if i % 2 == 0 then rgb(255, 80, 80) else rgb(255, 255, 255))
+	end
+	lp(ctx, "FaroBalcon", CYL, Vector3.new(0.8, 7.5, 7.5), CFrame.new(x, 24.2, z) * UPRIGHT, rgb(60, 60, 70))
+	local lamp = lp(ctx, "FaroLuz", CYL, Vector3.new(3.5, 4.6, 4.6), CFrame.new(x, 26.4, z) * UPRIGHT, rgb(255, 240, 140), M.Neon, DECO)
+	Props.addLight(lamp, rgb(255, 240, 140), 2, 40)
+	lp(ctx, "FaroTecho", BALLS, Vector3.new(5.4, 4, 5.4), CFrame.new(x, 28.6, z), rgb(255, 80, 80))
+	-- Castillo de arena
+	local cx, cz = ctx.X0 + 55, z - 10 * math.sign(z)
+	lp(ctx, "Castillo", BLOCK, Vector3.new(12, 4, 12), CFrame.new(cx, 2, cz), C.Sand2)
+	for _, o in { Vector3.new(-5, 0, -5), Vector3.new(5, 0, -5), Vector3.new(-5, 0, 5), Vector3.new(5, 0, 5) } do
+		lp(ctx, "Torre", CYL, Vector3.new(7, 3.4, 3.4), CFrame.new(cx + o.X, 3.5, cz + o.Z) * UPRIGHT, C.Sand)
+		lp(ctx, "Almena", WEDGE, Vector3.new(3.4, 2, 3.4), CFrame.new(cx + o.X, 8, cz + o.Z), C.Sand2)
+	end
+	lp(ctx, "Torreon", CYL, Vector3.new(6, 5, 5), CFrame.new(cx, 7, cz) * UPRIGHT, C.Sand)
+	lp(ctx, "Bandera", BLOCK, Vector3.new(0.2, 4, 0.2), CFrame.new(cx, 12, cz), rgb(120, 80, 50), SP, DECO)
+	lp(ctx, "Tela", BLOCK, Vector3.new(0.1, 1.6, 2.6), CFrame.new(cx, 13, cz + 1.3), rgb(255, 80, 80), SP, DECO)
+	-- Tablas de surf clavadas en la arena
+	for i = 0, 2 do
+		lp(ctx, "Surf", BALLS, Vector3.new(1, 9, 3), CFrame.new(ctx.X0 + 75 + i * 4, 4, z + 4 * math.sign(z)) * CFrame.Angles(0, 0, math.rad(-8 + i * 8)), ({ rgb(80, 200, 255), rgb(255, 200, 60), rgb(255, 110, 180) })[i + 1])
+	end
+end
+
+LANDMARKS.Selva = function(ctx, z)
+	-- Templo escalonado con escalera, antorchas y gema en la cima
+	local x = ctx.X0 + 95
+	local stone, moss = rgb(186, 176, 140), rgb(110, 170, 90)
+	for i = 0, 4 do
+		local w = 30 - i * 5.5
+		lp(ctx, "Templo", BLOCK, Vector3.new(w, 4, w), CFrame.new(x, 2 + i * 4, z), if i % 2 == 0 then stone else moss)
+	end
+	lp(ctx, "Santuario", BLOCK, Vector3.new(6, 5, 6), CFrame.new(x, 22.5, z), stone)
+	lp(ctx, "Puerta", BLOCK, Vector3.new(2.4, 3.4, 0.4), CFrame.new(x, 22, z - math.sign(z) * 3.05), rgb(40, 35, 30), SP, DECO)
+	local gem = lp(ctx, "Gema", BLOCK, Vector3.new(2.4, 2.4, 2.4), CFrame.new(x, 27, z) * CFrame.Angles(math.rad(45), 0, math.rad(45)), rgb(60, 230, 120), M.Neon, DECO)
+	Props.addLight(gem, rgb(60, 230, 120), 1.5, 30)
+	-- Escalera hacia el camino
+	for i = 0, 9 do
+		lp(ctx, "Escalon", BLOCK, Vector3.new(6, 2, 2.4), CFrame.new(x, 1 + i * 2, z - math.sign(z) * (15 - i * 1.25)), rgb(205, 195, 160))
+	end
+	for _, dx in { -5, 5 } do
+		lp(ctx, "Antorcha", CYL, Vector3.new(5, 0.6, 0.6), CFrame.new(x + dx, 2.5, z - math.sign(z) * 17) * UPRIGHT, rgb(120, 80, 50))
+		local flame = lp(ctx, "Llama", BALLS, Vector3.new(1.3, 1.8, 1.3), CFrame.new(x + dx, 5.6, z - math.sign(z) * 17), rgb(255, 160, 40), M.Neon, DECO)
+		Props.addLight(flame, rgb(255, 160, 40), 1, 16)
+	end
+end
+
+LANDMARKS.Volcan = function(ctx, z)
+	-- Calavera gigante de obsidiana con ojos de lava
+	local x = ctx.X0 + 48
+	local dark = rgb(70, 50, 70)
+	lp(ctx, "Calavera", BALLS, Vector3.new(20, 18, 20), CFrame.new(x, 9, z), dark)
+	lp(ctx, "Mandibula", BLOCK, Vector3.new(12, 5, 10), CFrame.new(x - 5, 2.5, z), dark)
+	for _, dz in { -4, 4 } do
+		local eye = lp(ctx, "OjoLava", BALLS, Vector3.new(4, 4.4, 4.4), CFrame.new(x - 8.4, 11, z + dz), rgb(255, 120, 30), M.Neon, DECO)
+		Props.addLight(eye, rgb(255, 120, 30), 1.5, 24)
+	end
+	lp(ctx, "Nariz", WEDGE, Vector3.new(2.5, 2.5, 1.5), CFrame.new(x - 9.2, 7.5, z) * CFrame.Angles(0, math.rad(90), 0), rgb(30, 20, 30), SP, DECO)
+	for i = -2, 2 do
+		lp(ctx, "Diente", BLOCK, Vector3.new(1.2, 1.8, 1.6), CFrame.new(x - 10.6, 4.2, z + i * 2), rgb(240, 230, 210), SP, DECO)
+	end
+	-- Pilares de obsidiana con brasas
+	for i = 0, 3 do
+		local px = ctx.X0 + 20 + i * 16
+		local h = 8 + (i % 2) * 5
+		lp(ctx, "Pilar", BLOCK, Vector3.new(3, h, 3), CFrame.new(px, h / 2, z * 0.62) * CFrame.Angles(0, i, 0), rgb(50, 35, 60))
+		lp(ctx, "Brasa", BALLS, Vector3.new(2, 2, 2), CFrame.new(px, h + 0.8, z * 0.62), rgb(255, 150, 40), M.Neon, DECO)
+	end
+end
+
+LANDMARKS.Glaciar = function(ctx, z)
+	-- Iglú con entrada, muñeco de nieve y arco de hielo
+	local x = ctx.X0 + 85
+	lp(ctx, "Iglu", BALLS, Vector3.new(18, 16, 18), CFrame.new(x, 0, z), rgb(245, 250, 255))
+	for i = 1, 3 do
+		lp(ctx, "IgluLinea", CYL, Vector3.new(0.3, 18.2 - i * 3, 18.2 - i * 3), CFrame.new(x, i * 2.2, z) * UPRIGHT, rgb(200, 225, 245), SP, DECO)
+	end
+	lp(ctx, "Entrada", CYL, Vector3.new(6, 6, 6), CFrame.new(x, 2.4, z - math.sign(z) * 8) * CFrame.Angles(0, math.rad(90), 0), rgb(240, 248, 255), SP, { CastShadow = false, CanCollide = false })
+	lp(ctx, "Hueco", CYL, Vector3.new(6.2, 4, 4), CFrame.new(x, 2, z - math.sign(z) * 8) * CFrame.Angles(0, math.rad(90), 0), rgb(40, 60, 90), SP, DECO)
+	-- Arco de hielo
+	local ax = ctx.X0 + 40
+	for _, dz in { -9, 9 } do
+		lp(ctx, "ArcoHielo", BLOCK, Vector3.new(3, 14, 3), CFrame.new(ax, 7, z + dz), C.Ice, M.Ice, { CastShadow = false, Transparency = 0.15 })
+	end
+	lp(ctx, "ArcoHielo", BLOCK, Vector3.new(3, 3, 21), CFrame.new(ax, 15.5, z), C.Ice, M.Ice, { CastShadow = false, Transparency = 0.15 })
+	for i = -3, 3 do
+		lp(ctx, "Carambano", WEDGE, Vector3.new(1, 2.4, 1), CFrame.new(ax, 12.8, z + i * 2.6) * CFrame.Angles(math.rad(180), 0, 0), rgb(200, 240, 255), M.Ice, DECO)
+	end
+end
+
+LANDMARKS.Cielo = function(ctx, z)
+	-- Templo dorado (columnas + cúpula) y globos aerostáticos
+	local x = ctx.X0 + 95
+	lp(ctx, "Base", CYL, Vector3.new(2, 26, 26), CFrame.new(x, 1, z) * UPRIGHT, rgb(250, 250, 255))
+	for i = 0, 7 do
+		local a = i / 8 * math.pi * 2
+		lp(ctx, "Columna", CYL, Vector3.new(14, 2.2, 2.2), CFrame.new(x + math.cos(a) * 10.5, 9, z + math.sin(a) * 10.5) * UPRIGHT, rgb(255, 255, 255))
+	end
+	lp(ctx, "Techo", CYL, Vector3.new(1.6, 25, 25), CFrame.new(x, 16.8, z) * UPRIGHT, rgb(255, 225, 120))
+	lp(ctx, "Cupula", BALLS, Vector3.new(20, 14, 20), CFrame.new(x, 18, z), rgb(255, 215, 90))
+	local orb = lp(ctx, "Orbe", BALLS, Vector3.new(4, 4, 4), CFrame.new(x, 6, z), rgb(255, 240, 150), M.Neon, DECO)
+	Props.addLight(orb, rgb(255, 240, 150), 1.5, 30)
+	local rng = Random.new(SEED + 555)
+	local colors = { rgb(255, 110, 150), rgb(110, 200, 255), rgb(255, 210, 80), rgb(170, 130, 255) }
+	for i = 1, 4 do
+		local bx = ctx.X0 + 25 + i * 30
+		local bz = (if i % 2 == 0 then 1 else -1) * rng:NextNumber(55, 85)
+		local by = rng:NextNumber(30, 48)
+		local col = colors[i]
+		lp(ctx, "Globo", BALLS, Vector3.new(12, 14, 12), CFrame.new(bx, by, bz), col, SP, DECO)
+		lp(ctx, "GloboFranja", CYL, Vector3.new(2, 12.2, 12.2), CFrame.new(bx, by, bz) * UPRIGHT, col:Lerp(Color3.new(1, 1, 1), 0.5), SP, DECO)
+		lp(ctx, "Cesta", BLOCK, Vector3.new(3, 2.4, 3), CFrame.new(bx, by - 10, bz), rgb(160, 110, 60), M.Wood, DECO)
+		for _, o in { Vector3.new(-1.3, 0, -1.3), Vector3.new(1.3, 0, 1.3) } do
+			lp(ctx, "Cuerda", BLOCK, Vector3.new(0.15, 4, 0.15), CFrame.new(bx + o.X, by - 7, bz + o.Z), rgb(90, 70, 50), SP, DECO)
+		end
+	end
+end
+
+LANDMARKS.Espacio = function(ctx, z)
+	-- Cohete en su plataforma y antena parabólica
+	local x = ctx.X0 + 95
+	lp(ctx, "Plataforma", CYL, Vector3.new(1.4, 20, 20), CFrame.new(x, 0.7, z) * UPRIGHT, rgb(120, 120, 140))
+	lp(ctx, "Cohete", CYL, Vector3.new(22, 7, 7), CFrame.new(x, 13, z) * UPRIGHT, rgb(245, 245, 250))
+	lp(ctx, "Punta", BALLS, Vector3.new(7, 10, 7), CFrame.new(x, 24, z), rgb(255, 80, 80))
+	for _, y in { 8, 16 } do
+		lp(ctx, "Franja", CYL, Vector3.new(1, 7.2, 7.2), CFrame.new(x, y, z) * UPRIGHT, rgb(255, 80, 80), SP, DECO)
+	end
+	local window = lp(ctx, "Ventana", CYL, Vector3.new(0.6, 2.6, 2.6), CFrame.new(x - 3.4, 17, z), rgb(120, 220, 255), M.Neon, DECO)
+	Props.addLight(window, rgb(120, 220, 255), 1, 14)
+	for i = 0, 3 do
+		local a = i * math.pi / 2
+		lp(ctx, "Aleta", WEDGE, Vector3.new(0.8, 6, 4), CFrame.new(x + math.cos(a) * 4.5, 4.5, z + math.sin(a) * 4.5) * CFrame.Angles(0, -a + math.pi / 2, 0), rgb(255, 80, 80))
+	end
+	local fire = lp(ctx, "Escape", BALLS, Vector3.new(4, 3, 4), CFrame.new(x, 2, z), rgb(255, 170, 60), M.Neon, DECO)
+	Props.addLight(fire, rgb(255, 170, 60), 1.5, 20)
+	-- Antena parabólica
+	local ax, az = ctx.X0 + 45, z * 0.85
+	lp(ctx, "Mastil", CYL, Vector3.new(8, 1.2, 1.2), CFrame.new(ax, 4, az) * UPRIGHT, rgb(190, 190, 205))
+	lp(ctx, "Plato", BALLS, Vector3.new(2.5, 12, 12), CFrame.new(ax, 10, az) * CFrame.Angles(0, 0, math.rad(35)), rgb(225, 225, 235))
+	local tip = lp(ctx, "Receptor", BALLS, Vector3.new(1.4, 1.4, 1.4), CFrame.new(ax - 3.4, 12.6, az), rgb(90, 255, 230), M.Neon, DECO)
+	Props.addLight(tip, rgb(90, 255, 230), 1, 14)
+end
+
+local function buildLandmark(ctx)
+	local fn = LANDMARKS[ctx.Zone.Id]
+	if fn then
+		local ok, err = pcall(fn, ctx, -ctx.Side * 50)
+		if not ok then
+			warn("[WorldBuilder] Monumento de " .. ctx.Zone.Id .. ": " .. tostring(err))
+		end
+	end
+end
+
+-- Flechas en el camino que señalan la entrada a la arena del jefe
+local function buildBossArrows(ctx)
+	local trim = ctx.Theme.Arch.Trim
+	local flat = { CanCollide = false, CastShadow = false, CanTouch = false }
+	for k = 0, 2 do
+		local zc = ctx.Side * (ROAD_HALF - 14 + k * 5)
+		for _, dx in { -1, 1 } do
+			-- Dos barras en V (">" apuntando hacia la arena)
+			Props.part(ctx.Decor, "FlechaJefe", BLOCK, Vector3.new(1.2, 0.08, 5), CFrame.new(ctx.XB + dx * 1.6, ROAD_TOP + 0.05, zc) * CFrame.Angles(0, -ctx.Side * dx * math.rad(40), 0), trim, M.Neon, flat)
+		end
+	end
+	-- Cartel flotante sobre la entrada de la arena
+	local sign = Props.part(ctx.Decor, "CartelJefe", BLOCK, Vector3.new(1, 1, 1), CFrame.new(ctx.XB, 16, ctx.Side * (ROAD_HALF + 2)), trim, SP, { CanCollide = false, CastShadow = false, Transparency = 1 })
+	local gui = Instance.new("BillboardGui")
+	gui.Size = UDim2.fromOffset(260, 60)
+	gui.MaxDistance = 220
+	gui.LightInfluence = 0
+	gui.Parent = sign
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.FredokaOne
+	label.TextScaled = true
+	label.TextColor3 = Color3.new(1, 1, 1)
+	local boss = Config.BossByZoneId[ctx.Zone.Id]
+	label.Text = "⚔️ " .. (if boss then boss.Name else "JEFE")
+	label.Parent = gui
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3
+	stroke.Color = trim:Lerp(Color3.new(0, 0, 0), 0.5)
+	stroke.Parent = label
+end
+
 -- Genera el tramo de la zona `index` dentro de `folder` (Workspace.Zones/<Id>). Crea Platform (invisible), Start y
 -- BossSpawn (centro de la arena del jefe), contrato de ZoneService/BossService.
 function WorldBuilder.populateZone(index: number, folder: Folder)
@@ -643,6 +842,8 @@ function WorldBuilder.populateZone(index: number, folder: Folder)
 	buildStartPad(ctx, start.Position)
 	buildArch(ctx)
 	DECOR[ctx.Zone.Id](ctx)
+	buildLandmark(ctx)
+	buildBossArrows(ctx)
 	decorWallFoot(ctx)
 end
 

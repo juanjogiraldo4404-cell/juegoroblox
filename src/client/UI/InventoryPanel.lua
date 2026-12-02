@@ -10,6 +10,7 @@ local Confirm = require(script.Parent.Confirm)
 local PanelKit = require(script.Parent.PanelKit)
 local SideBar = require(script.Parent.SideBar)
 local Theme = require(script.Parent.Theme)
+local ItemIcon = require(script.Parent.ItemIcon)
 
 local InventoryPanel = {}
 
@@ -79,9 +80,13 @@ local function addRow(item, placed: boolean, order: number, count: number?)
 	stripe.Parent = row
 	Instance.new("UICorner").Parent = stripe
 
+	local icon = ItemIcon.new(item.ItemId, UDim2.fromOffset(46, 46))
+	icon.Position = UDim2.fromOffset(12, 3)
+	icon.Parent = row
+
 	local name = Instance.new("TextLabel")
-	name.Position = UDim2.fromOffset(18, 4)
-	name.Size = UDim2.new(1, if placed then -120 else -210, 0, 24)
+	name.Position = UDim2.fromOffset(62, 4)
+	name.Size = UDim2.new(1, if placed then -164 else -254, 0, 24)
 	name.BackgroundTransparency = 1
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.Font = Enum.Font.GothamBold
@@ -91,8 +96,8 @@ local function addRow(item, placed: boolean, order: number, count: number?)
 	Theme.rarityText(name, rarity.UiColor)
 
 	local info = Instance.new("TextLabel")
-	info.Position = UDim2.fromOffset(18, 28)
-	info.Size = UDim2.new(1, if placed then -120 else -210, 0, 20)
+	info.Position = UDim2.fromOffset(62, 28)
+	info.Size = UDim2.new(1, if placed then -164 else -254, 0, 20)
 	info.BackgroundTransparency = 1
 	info.TextXAlignment = Enum.TextXAlignment.Left
 	info.TextColor3 = Color3.fromRGB(190, 190, 200)

@@ -42,20 +42,47 @@ local function myPlot(): Instance?
 	return nil
 end
 
+-- Articulaciones de los brazos. Sirve para R15 (RightShoulder/RightElbow), R6 ("Right Shoulder" en el Torso) y para
+-- personajes con las articulaciones nuevas de Roblox (AnimationConstraint en vez de Motor6D: se gira su Attachment0).
 local function collectJoints(character: Model)
 	local list = {}
-	local function add(partName: string, motorName: string, kind: string)
+	local function add(partName: string, jointName: string, kind: string)
 		local part = character:FindFirstChild(partName)
-		local motor = part and part:FindFirstChild(motorName)
-		if motor and motor:IsA("Motor6D") then
-			table.insert(list, { Motor = motor, C0 = motor.C0, Kind = kind })
+		local joint = part and part:FindFirstChild(jointName)
+		if not joint then
+			return
+		end
+		if joint:IsA("Motor6D") then
+			table.insert(list, { Target = joint, Prop = "C0", Base = joint.C0, Kind = kind })
+		elseif joint:IsA("AnimationConstraint") and joint.Attachment0 then
+			table.insert(list, { Target = joint.Attachment0, Prop = "CFrame", Base = joint.Attachment0.CFrame, Kind = kind })
 		end
 	end
 	add("RightUpperArm", "RightShoulder", "Shoulder")
 	add("LeftUpperArm", "LeftShoulder", "Shoulder")
 	add("RightLowerArm", "RightElbow", "Elbow")
 	add("LeftLowerArm", "LeftElbow", "Elbow")
+	add("Torso", "Right Shoulder", "R6Right")
+	add("Torso", "Left Shoulder", "R6Left")
+	if #list == 0 then
+		warn("[MachineTraining] No se encontraron las articulaciones de los brazos del personaje")
+	end
 	return list
+end
+
+-- Para las animaciones (reposo, caminar...) mientras estás en el banco para que no tapen el press
+local function freezeAnimations(character: Model, humanoid: Humanoid)
+	local animate = character:FindFirstChild("Animate")
+	if animate and animate:IsA("LocalScript") then
+		animate.Enabled = false
+	end
+	local animator = humanoid:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			track:Stop(0.1)
+		end
+	end
+	return animate
 end
 
 local function collectBar(plot: Instance)
@@ -146,7 +173,10 @@ local function start(character: Model, humanoid: Humanoid, root: BasePart, plot:
 	active = true
 	repStart = os.clock()
 	repSent = false
-	session = { Root = root, Humanoid = humanoid, Origin = origin, Joints = collectJoints(character), Bar = collectBar(plot) }
+	session = {
+		Root = root, Humanoid = humanoid, Origin = origin, Joints = collectJoints(character), Bar = collectBar(plot),
+		Animate = freezeAnimations(character, humanoid),
+	}
 	-- Tumbado boca arriba: la cabeza hacia -Z local del banco, el pecho mirando al cielo
 	local headDir = origin:VectorToWorldSpace(Vector3.new(0, 0, -1))
 	local pos = (origin * CFrame.new(0, B.PadTop + root.Size.Z / 2 + 0.05, B.RootZ)).Position
@@ -211,14 +241,28 @@ local function step()
 			entry.Part.CFrame = entry.CFrame - Vector3.new(0, drop, 0)
 		end
 	end
+	-- Brazos: hacia delante (= hacia arriba estando tumbado). Arriba = estirados; en el pecho = codos doblados.
+	local lift = 0.95 + up * 0.62 -- giro del hombro (rad)
 	for _, j in session.Joints do
-		if j.Motor.Parent then
+		if j.Target.Parent then
+			local rot
 			if j.Kind == "Shoulder" then
-				-- Brazos hacia delante (= hacia arriba estando tumbado); en el pecho, codos abiertos
-				j.Motor.C0 = j.C0 * CFrame.Angles(1.0 + up * 0.57, 0, 0)
-			else
-				j.Motor.C0 = j.C0 * CFrame.Angles((1 - up) * 1.5, 0, 0)
+				rot = CFrame.Angles(lift, 0, 0)
+			elseif j.Kind == "Elbow" then
+				rot = CFrame.Angles((1 - up) * 1.6, 0, 0)
+			elseif j.Kind == "R6Right" then
+				rot = CFrame.Angles(0, 0, lift)
+			else -- R6Left
+				rot = CFrame.Angles(0, 0, -lift)
 			end
+			j.Target[j.Prop] = j.Base * rot
+		end
+	end
+	-- Por si el Animator vuelve a arrancar alguna animación
+	local animator = session.Humanoid:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, track in animator:GetPlayingAnimationTracks() do
+			track:Stop(0.1)
 		end
 	end
 end

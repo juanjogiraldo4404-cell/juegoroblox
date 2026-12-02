@@ -1,6 +1,6 @@
 --!nonstrict
--- Cinemáticas de botín (Remote LootCinematic). Común y Raro NO tienen cinemática: solo un toast
--- con el color de rareza. Épico, Legendario, Mítico y Secreto son cada vez más épicas.
+-- Cinemáticas de botín (Remote LootCinematic). Común y Raro NO tienen cinemática: aparecen en una tarjeta en el
+-- centro de la pantalla con su skin. Épico, Legendario, Mítico y Secreto son cada vez más épicas.
 -- Una a la vez (cola). Durante la cinemática se desactivan los controles; los efectos de Lighting,
 -- partes, GUIs y la cámara se limpian siempre al terminar (incluso si hay un error).
 
@@ -17,6 +17,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Toast = require(script.Parent.UI.Toast)
 local Sfx = require(script.Parent.Sfx)
 local CameraGuard = require(script.Parent.CameraGuard)
+local ItemIcon = require(script.Parent.UI.ItemIcon)
 
 local Cinematics = {}
 
@@ -679,6 +680,118 @@ local function showToast(item)
 	Toast.show(("%s: %s (%s)"):format(rarity.DisplayName, def.Name, where), "Info", rarity.Color)
 end
 
+-- Botín sin cinemática (Común y Raro): tarjeta en el centro de la pantalla con la skin girando, nombre y destino.
+-- Si llegan varios seguidos, la nueva sustituye a la anterior.
+local popupCard
+local function showCenterPopup(item)
+	local def = Config.ItemById[item.ItemId]
+	local rarity = Config.Rarities[item.Rarity]
+	if popupCard then
+		popupCard:Destroy()
+	end
+	local card = Instance.new("Frame")
+	card.Name = "BotinCentro"
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.42)
+	card.Size = UDim2.fromOffset(300, 250)
+	card.BackgroundColor3 = Color3.fromRGB(28, 30, 40)
+	card.BackgroundTransparency = 0.1
+	card.Parent = screen
+	popupCard = card
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 18)
+	corner.Parent = card
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 4
+	stroke.Color = rarity.UiColor
+	stroke.Parent = card
+	local scale = Instance.new("UIScale")
+	scale.Scale = 0.3
+	scale.Parent = card
+
+	local title = Instance.new("TextLabel")
+	title.BackgroundTransparency = 1
+	title.Position = UDim2.fromOffset(0, 8)
+	title.Size = UDim2.new(1, 0, 0, 30)
+	title.Font = Enum.Font.FredokaOne
+	title.TextSize = 26
+	title.TextColor3 = rarity.UiColor
+	title.Text = "¡" .. string.upper(rarity.DisplayName) .. "!"
+	title.Parent = card
+	local titleStroke = Instance.new("UIStroke")
+	titleStroke.Thickness = 2.5
+	titleStroke.Color = Color3.fromRGB(15, 15, 20)
+	titleStroke.Parent = title
+
+	local icon = ItemIcon.new(item.ItemId, UDim2.fromOffset(140, 130))
+	icon.AnchorPoint = Vector2.new(0.5, 0)
+	icon.Position = UDim2.new(0.5, 0, 0, 40)
+	icon.Parent = card
+
+	local name = Instance.new("TextLabel")
+	name.BackgroundTransparency = 1
+	name.Position = UDim2.fromOffset(10, 172)
+	name.Size = UDim2.new(1, -20, 0, 30)
+	name.Font = Enum.Font.FredokaOne
+	name.TextScaled = true
+	name.TextColor3 = Color3.new(1, 1, 1)
+	name.Text = def.Name
+	name.Parent = card
+	local nameStroke = Instance.new("UIStroke")
+	nameStroke.Thickness = 2
+	nameStroke.Color = Color3.fromRGB(15, 15, 20)
+	nameStroke.Parent = name
+
+	local where = Instance.new("TextLabel")
+	where.BackgroundTransparency = 1
+	where.Position = UDim2.fromOffset(10, 206)
+	where.Size = UDim2.new(1, -20, 0, 34)
+	where.Font = Enum.Font.GothamBold
+	where.TextSize = 15
+	where.TextWrapped = true
+	where.TextColor3 = Color3.fromRGB(150, 235, 160)
+	where.Text = if type(item.SoldFor) == "number" then ("♻️ Auto-vendido por $%s"):format(NumberFormat.format(item.SoldFor))
+		elseif item.Placed then ("+$%s/s · colocado en tu parcela"):format(NumberFormat.format(def.Income))
+		else ("+$%s/s · 🎒 guardado en tu inventario"):format(NumberFormat.format(def.Income))
+	where.Parent = card
+
+	tween(scale, 0.35, { Scale = 1 }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+	-- La skin gira despacio mientras se ve la tarjeta
+	local camera = icon.CurrentCamera
+	local spin
+	if camera then
+		local target = Vector3.new(0, 1.1, 0)
+		local start = os.clock()
+		spin = RunService.RenderStepped:Connect(function()
+			local a = (os.clock() - start) * 1.6
+			camera.CFrame = CFrame.lookAt(target + Vector3.new(-math.cos(a) * 4.8, 1.6, math.sin(a) * 4.8), target)
+		end)
+	end
+	Sfx.play("Purchase", 0.5)
+	task.delay(2.6, function()
+		if popupCard ~= card then
+			if spin then
+				spin:Disconnect()
+			end
+			return
+		end
+		local out = tween(scale, 0.25, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+		out.Completed:Wait()
+		if spin then
+			spin:Disconnect()
+		end
+		card:Destroy()
+		if popupCard == card then
+			popupCard = nil
+		end
+	end)
+	card.Destroying:Connect(function()
+		if spin then
+			spin:Disconnect()
+		end
+	end)
+end
+
 local function onLoot(item)
 	if type(item) ~= "table" or type(item.ItemId) ~= "string" then
 		return
@@ -689,10 +802,16 @@ local function onLoot(item)
 		return
 	end
 	item.Rarity = def.Rarity -- no confiar en el campo recibido
-	showToast(item)
 	if rarity.CinematicLevel >= 2 then
+		showToast(item)
 		table.insert(queue, item)
 		task.spawn(processQueue)
+	else
+		local ok, err = pcall(showCenterPopup, item)
+		if not ok then
+			warn("[Cinematics] " .. tostring(err))
+			showToast(item)
+		end
 	end
 end
 

@@ -14,6 +14,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local ZoneBanner = require(script.Parent.ZoneBanner)
 
 local Ambience = {}
 
@@ -283,6 +284,9 @@ local function setZone(zoneId: string, instant: boolean)
 		return
 	end
 	currentZone = zoneId
+	if not instant then
+		pcall(ZoneBanner.show, zoneId)
+	end
 	applyProfile(zoneId, instant)
 	for id, emitter in emitters do
 		emitter.Enabled = id == zoneId

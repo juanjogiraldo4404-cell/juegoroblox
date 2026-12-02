@@ -5,7 +5,8 @@
 --   2. Fuerza por debajo de la recomendada del siguiente jefe sin derrotar -> tu máquina ("entrena X / Y").
 --   3. Loot en el inventario y huecos libres en la parcela -> el cartel de tu parcela ("abre el inventario").
 --   4. Siguiente jefe sin derrotar -> la arena de ese jefe.
--- Si estás a menos de HIDE_DISTANCE del objetivo, solo se ve la flecha (sin rayo). Se apaga al derrotar a todos.
+-- Si estás a menos de HIDE_DISTANCE del objetivo, solo se ve la flecha (sin rayo).
+-- El tutorial TERMINA al derrotar al primer jefe (o si ya tienes algún rebirth): se muestra "¡Tutorial completado!".
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +14,7 @@ local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Toast = require(script.Parent.UI.Toast)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 
@@ -25,6 +27,8 @@ local COLOR = Color3.fromRGB(255, 225, 70)
 local coins = 0
 local strength = 0
 local defeated = {}
+local rebirths = 0
+local stateKnown = false -- ya llegó el primer RebirthStateChanged
 local canPlace = false -- hay objetos en el almacén y huecos libres en la parcela
 local current = nil -- { Part, Text }
 local beam, a0, a1, marker, markerLabel = nil, nil, nil, nil, nil
@@ -60,7 +64,14 @@ local function machinePart(plot: Instance): BasePart?
 	return folder:FindFirstChild("Asiento") or folder:FindFirstChildWhichIsA("BasePart")
 end
 
+local function tutorialDone(): boolean
+	return rebirths > 0 or defeated[Config.Zones[1].Id] == true
+end
+
 local function pickTarget()
+	if not stateKnown or tutorialDone() then
+		return nil, nil
+	end
 	local plot = myPlot()
 	local zone = nextBossZone()
 	-- 1. Mejorar la máquina (nivel 0 y monedas suficientes)
@@ -189,9 +200,21 @@ function Guide.init()
 		canPlace = total > placed and placed < (payload.Slots or 0)
 	end)
 	Remotes.getEvent("RebirthStateChanged").OnClientEvent:Connect(function(state)
-		if type(state) == "table" and type(state.BossesDefeated) == "table" then
+		if type(state) ~= "table" then
+			return
+		end
+		local wasDone = tutorialDone()
+		if type(state.BossesDefeated) == "table" then
 			defeated = state.BossesDefeated
 		end
+		if type(state.Rebirths) == "number" then
+			rebirths = state.Rebirths
+		end
+		if stateKnown and not wasDone and tutorialDone() then
+			Toast.show("🎉 ¡Tutorial completado! Sigue derrotando jefes y mejorando tu parcela", "Success")
+			hide()
+		end
+		stateKnown = true
 	end)
 
 	-- Reevaluar el objetivo cada medio segundo (barato) y animar la flecha cada frame

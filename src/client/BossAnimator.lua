@@ -9,6 +9,7 @@ local Workspace = game:GetService("Workspace")
 local BossAnimator = {}
 
 local ANIMATE_DISTANCE = 300
+local SLAM_WARNING = 1.1 -- igual que en BossService: segundos entre el aviso y el impacto
 local tracked = {} -- [Model] = { Parts = { {Part, Base, Kind, Side, Index} }, Phase, BodyBase, Scale }
 
 local function classify(part: BasePart)
@@ -70,16 +71,37 @@ local function step()
 	end
 	local camPos = camera.CFrame.Position
 	local now = os.clock()
+	local serverNow = Workspace:GetServerTimeNow()
 	-- Se acumulan todas las piezas y se mueven de una vez con BulkMoveTo (mucho más barato que CFrame pieza a pieza)
 	local moveParts, moveCFrames, n = {}, {}, 0
 	for model, entry in tracked do
 		if model.Parent and model:GetAttribute("Alive") ~= false and (entry.BodyBase.Position - camPos).Magnitude < ANIMATE_DISTANCE then
-			local t = now + entry.Phase
+			local furious = model:GetAttribute("Furioso") == true
+			local t = now * (if furious then 1.8 else 1) + entry.Phase
 			local s = entry.Scale
+			-- Golpe en área (atributo GolpeEn = hora del servidor del impacto): levanta los brazos y machaca el suelo
+			local slamAngle, slamLift = 0, 0
+			local golpe = model:GetAttribute("GolpeEn")
+			if type(golpe) == "number" then
+				local p = serverNow - (golpe - SLAM_WARNING)
+				if p >= 0 and p < SLAM_WARNING then
+					local k = p / SLAM_WARNING
+					slamAngle = -2.5 * k
+					slamLift = 1.2 * k * s
+				elseif p >= SLAM_WARNING and p < SLAM_WARNING + 0.15 then
+					local k = (p - SLAM_WARNING) / 0.15
+					slamAngle = -2.5 + 2.9 * k
+					slamLift = 1.2 * (1 - k) * s - 0.6 * k * s
+				elseif p >= SLAM_WARNING + 0.15 and p < SLAM_WARNING + 0.6 then
+					local k = (p - SLAM_WARNING - 0.15) / 0.45
+					slamAngle = 0.4 * (1 - k)
+					slamLift = -0.6 * (1 - k) * s
+				end
+			end
 			local floatier = entry.Zone == "Cielo" or entry.Zone == "Espacio"
 			local bob = math.sin(t * 1.6) * (if floatier then 1.1 else 0.35) * s + (if floatier then 1.5 * s else 0)
 			local bodyPos = entry.BodyBase.Position
-			local lift = Vector3.new(0, bob, 0)
+			local lift = Vector3.new(0, bob + slamLift, 0)
 			for _, info in entry.Parts do
 				local part = info.Part
 				if part.Parent then
@@ -88,7 +110,7 @@ local function step()
 					if kind == "Arm" then
 						local pivot = bodyPos + Vector3.new(0, 4 * s, info.Side * 6.3 * s)
 						local angle = info.Side * (math.sin(t * 1.6 + 0.6) * 0.16 + 0.05)
-						cf = pivotRotate(info.Base, pivot, CFrame.Angles(angle, 0, 0)) + lift
+						cf = pivotRotate(info.Base, pivot, CFrame.Angles(angle, 0, 0) * CFrame.Angles(0, 0, slamAngle)) + lift
 					elseif kind == "Head" then
 						local pivot = bodyPos + Vector3.new(0, 8.3 * s, 0)
 						cf = pivotRotate(info.Base, pivot, CFrame.Angles(0, math.sin(t * 0.7) * 0.18, math.sin(t * 1.6) * 0.03)) + lift
