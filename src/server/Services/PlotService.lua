@@ -6,7 +6,7 @@
 --
 -- Contrato de un mapa propio: Workspace.Plots/<cualquier nombre> (Model o Folder) con una BasePart "Floor"
 -- (el centro, la orientación y el tamaño X/Z de la parcela; el frente/entrada es +Z local, el cartel va atrás).
--- Si no existe Workspace.Plots se genera la Base: 4 parcelas a cada lado del camino recto (x = 0 .. BaseLength),
+-- Si no existe Workspace.Plots se genera la Base: 2 parcelas a cada lado del camino recto (x = 0 .. BaseLength),
 -- enfrentadas, todas iguales y con la entrada mirando al camino. Al crecer, la entrada se queda fija junto al camino.
 --
 -- APARECER EN LA PARCELA (robusto, no depende del orden de eventos):
@@ -17,10 +17,10 @@
 --   3. Red de seguridad: en cada CharacterAdded (espera HumanoidRootPart) y al asignar la parcela con un personaje ya
 --      existente se hace PivotTo a la parcela, comprobando y reintentando unos instantes por si el motor recoloca al
 --      personaje después de CharacterAdded.
--- Junto a la entrada (lado derecho) hay una máquina de entrenamiento personal (banco de pesas con discos) y, a su
--- lado, una placa de presión: pisarla (solo el dueño, debounce Config.PlotMachine.PlateCooldown) sube
--- data.PlotMachineLevel pagando monedas. Es la única máquina del juego y su multiplicador se aplica siempre
--- (TrainingService.getPlotMachineMultiplier).
+-- Junto a la entrada hay dos máquinas personales, cada una con su placa de mejora (lógica común en PlotUpgradePad,
+-- definiciones en PlotMachines): a la derecha el banco de pesas (fuerza, placa naranja; data.PlotMachineLevel) y a la
+-- izquierda la cinta de correr (velocidad, placa cian; data.SpeedMachineLevel). Pisar la placa (solo el dueño, debounce
+-- 1 s) sube un nivel pagando monedas.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -33,7 +33,8 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local IncomeService = require(script.Parent.IncomeService)
 local WorldBuilder = require(script.Parent.WorldBuilder)
-local TrainingService = require(script.Parent.TrainingService)
+local PlotUpgradePad = require(script.Parent.PlotUpgradePad)
+local PlotMachines = require(script.Parent.PlotMachines)
 local Sfx = require(script.Parent.Parent.Sfx)
 
 local PlotService = {}
@@ -46,10 +47,7 @@ local FLOOR_OWNED_COLOR = Color3.fromRGB(104, 168, 92)
 local WOOD = Color3.fromRGB(150, 108, 68)
 local WOOD_DARK = Color3.fromRGB(104, 74, 50)
 local PATH_COLOR = Color3.fromRGB(176, 166, 150)
-local PLATE_GOOD = Color3.fromRGB(70, 225, 105)
-local PLATE_BAD = Color3.fromRGB(235, 75, 70)
-local PLATE_MAX = Color3.fromRGB(255, 205, 70)
-local SPAWN_LOCAL_X = -14 -- el SpawnLocation está dentro de la parcela, a la izquierda de la puerta
+local SPAWN_LOCAL_X = 0 -- el SpawnLocation está dentro de la parcela, centrado tras la puerta (las placas quedan a los lados)
 local SPAWN_FROM_FRONT = 7 -- studs hacia dentro desde el borde de la entrada
 local FRONT_RESERVE = 12 -- studs libres delante (entrada, máquina personal y placa)
 local ENTRANCE_HALF = 4 -- medio ancho de la puerta de la valla
@@ -62,7 +60,6 @@ local MIN_SPACING = 5
 local plots = {} -- lista de { Model, Floor, Content, Sign, Board, BaseSize, Generated, Owner, SlotOf, Level }
 local plotOf = {} -- [Player] = plot
 local lastTeleport = {} -- [Player] = os.clock()
-local lastPlate = {} -- [Player] = os.clock() del último uso de la placa
 local fallbackSpawns = {} -- SpawnLocation globales desactivados (respaldo si no hay parcela libre)
 local hooked = {} -- [Player] = true si ya se conectó CharacterAdded
 
@@ -83,47 +80,7 @@ end
 -- Utilidades de construcción
 -- ---------------------------------------------------------------------------
 
-local function makePart(name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, parent: Instance): Part
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.CFrame = cframe
-	part.Color = color
-	part.Material = material
-	part.Anchored = true
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
-	return part
-end
-
--- Cartel BillboardGui con `rows` líneas de texto (2 por defecto). Devuelve las etiquetas { línea1, línea2... }
-local function makeBillboard(parent: BasePart, offset: Vector3, width: number, height: number, maxDistance: number, rows: number?)
-	rows = rows or 2
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "Info"
-	gui.Size = UDim2.fromOffset(width, height)
-	gui.StudsOffset = offset
-	gui.MaxDistance = maxDistance
-	gui.Parent = parent
-	local labels = {}
-	for i = 1, rows do
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.new(1, 0, 1 / rows, 0)
-		label.Position = UDim2.fromScale(0, (i - 1) / rows)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.FredokaOne
-		label.TextScaled = true
-		label.TextColor3 = Color3.new(1, 1, 1)
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 2.5
-		stroke.Color = Color3.fromRGB(20, 20, 30)
-		stroke.Parent = label
-		label.Parent = gui
-		labels[i] = label
-	end
-	return labels
-end
+local makePart, makeBillboard = PlotUpgradePad.makePart, PlotUpgradePad.makeBillboard
 
 -- ---------------------------------------------------------------------------
 -- Parcela: tamaño, cartel y pedestales
@@ -336,271 +293,19 @@ local function buildItem(plot, def, position: Vector3)
 end
 
 -- ---------------------------------------------------------------------------
--- Máquina personal y placa de mejora
+-- Máquinas personales (fuerza y velocidad): PlotUpgradePad
 -- ---------------------------------------------------------------------------
 
-local PM = Config.PlotMachine
-
--- Texto/colores de la placa según el estado del dueño (monedas, nivel)
-local function updatePlateGui(plot, data)
-	local labels = plot.PlateLabels
-	if not labels or not plot.Owner or not data then
-		return
-	end
-	local level = data.PlotMachineLevel or 0
-	local state
-	if level >= PM.MaxLevel then
-		state = "max"
-		labels[2].Text = ("Nivel %d (máximo)"):format(level)
-		labels[3].Text = ("Fuerza x%s en todo el mapa"):format(NumberFormat.format(Config.getPlotMachineMultiplier(level)))
-		labels[4].Text = "NIVEL MÁXIMO"
-	else
-		local cost = Config.getPlotMachineCost(level)
-		state = if data.Coins >= cost then "good" else "bad"
-		labels[2].Text = ("Nivel %d  >  %d"):format(level, level + 1)
-		labels[3].Text = ("Bonus x%s  >  x%s"):format(NumberFormat.format(Config.getPlotMachineMultiplier(level)), NumberFormat.format(Config.getPlotMachineMultiplier(level + 1)))
-		labels[4].Text = ("Coste: %s"):format(NumberFormat.format(cost))
-	end
-	if plot.PlateState ~= state then
-		plot.PlateState = state
-		local color = if state == "good" then PLATE_GOOD elseif state == "bad" then PLATE_BAD else PLATE_MAX
-		labels[4].TextColor3 = color
-		if plot.PlatePad then
-			plot.PlatePad.Color = color
-		end
-		if plot.PlateRing then
-			plot.PlateRing.Color = color
-		end
+local function updateMachines(plot, data)
+	for _, pad in PlotMachines.List do
+		pad:update(plot, data)
 	end
 end
 
-local updateMachine -- se define más abajo
-
--- Sube un nivel si el dueño puede pagarlo (lo llama la placa; todo se valida aquí)
-local function upgradeMachine(plot, player)
-	local data = DataService.get(player)
-	if not data then
-		return
+local function clearMachines(plot)
+	for _, pad in PlotMachines.List do
+		pad:clear(plot)
 	end
-	local level = data.PlotMachineLevel or 0
-	if level >= PM.MaxLevel then
-		notify(player, "Tu máquina ya está al nivel máximo", "Info")
-		return
-	end
-	local cost = Config.getPlotMachineCost(level)
-	if data.Coins < cost then
-		notify(player, ("Te faltan %s monedas para mejorar la máquina"):format(NumberFormat.format(cost - data.Coins)), "Error")
-		return
-	end
-	data.Coins -= cost
-	data.PlotMachineLevel = level + 1
-	TrainingService.syncStats(player)
-	Sfx.fire(player, "Purchase")
-	local _, stageNow = Config.getPlotMachineStage(level + 1)
-	local _, stageBefore = Config.getPlotMachineStage(level)
-	notify(player, ("Máquina mejorada: nivel %d (fuerza x%s)%s"):format(
-		level + 1, NumberFormat.format(Config.getPlotMachineMultiplier(level + 1)),
-		if stageNow > stageBefore then " - ¡nuevo aspecto!" else ""
-	), "Success")
-
-	-- La placa se hunde y vuelve; partículas en la placa y en la máquina
-	local pad = plot.PlatePad
-	if pad and pad.Parent then
-		local up = pad.CFrame
-		TweenService:Create(pad, TweenInfo.new(0.12), { CFrame = up - Vector3.new(0, 0.25, 0) }):Play()
-		task.delay(0.7, function()
-			if pad.Parent then
-				TweenService:Create(pad, TweenInfo.new(0.2), { CFrame = up }):Play()
-			end
-		end)
-		local burst = pad:FindFirstChild("Burst")
-		if burst then
-			burst:Emit(25)
-		end
-	end
-	plot.MachineKey = nil -- fuerza reconstruir con el nuevo nivel
-	updateMachine(plot, data)
-	if plot.MachineBurst then
-		plot.MachineBurst:Emit(45)
-	end
-end
-
-local function onPlateTouched(plot, hit: BasePart)
-	local character = hit:FindFirstAncestorOfClass("Model")
-	local player = character and Players:GetPlayerFromCharacter(character)
-	if not player then
-		return
-	end
-	local now = os.clock()
-	if lastPlate[player] and now - lastPlate[player] < PM.PlateCooldown then
-		return
-	end
-	lastPlate[player] = now
-	if plot.Owner ~= player then
-		if plot.Owner then
-			notify(player, ("Esta máquina es de %s"):format(plot.Owner.DisplayName), "Error")
-		end
-		return
-	end
-	upgradeMachine(plot, player)
-end
-
-local function buildPlate(plot)
-	local floor = plot.Floor
-	local folder = plot.PlateFolder
-	folder:ClearAllChildren()
-	plot.PlatePad, plot.PlateRing, plot.PlateLabels, plot.PlateState = nil, nil, nil, nil
-	local top = floor.Size.Y / 2
-	local cx, cz = floor.Size.X / 2 - 11.5, floor.Size.Z / 2 - 5.5
-	local function at(y: number)
-		return floor.CFrame * CFrame.new(cx, top + y, cz) * CFrame.Angles(0, 0, math.rad(90)) -- cilindro vertical
-	end
-	local function disc(name: string, diameter: number, height: number, y: number, color: Color3, material: Enum.Material)
-		local p = makePart(name, Vector3.new(height, diameter, diameter), at(y), color, material, folder)
-		p.Shape = Enum.PartType.Cylinder
-		p.CanCollide = false
-		p.CastShadow = false
-		return p
-	end
-	local ring = disc("PlacaAnillo", 5.8, 0.12, 0.06, PLATE_BAD, Enum.Material.Neon)
-	disc("PlacaBase", 5.2, 0.35, 0.175, Color3.fromRGB(52, 56, 68), Enum.Material.Concrete)
-	local pad = disc("Placa", 4.2, 0.2, 0.45, PLATE_BAD, Enum.Material.Neon)
-	pad.CanCollide = false
-	local burst = Instance.new("ParticleEmitter")
-	burst.Name = "Burst"
-	burst.Rate = 0
-	burst.Enabled = false
-	burst.Color = ColorSequence.new(PLATE_GOOD, Color3.fromRGB(255, 240, 120))
-	burst.LightEmission = 0.8
-	burst.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 0) })
-	burst.Lifetime = NumberRange.new(0.6, 1.2)
-	burst.Speed = NumberRange.new(8, 14)
-	burst.SpreadAngle = Vector2.new(40, 40)
-	burst.EmissionDirection = Enum.NormalId.Right -- tras girar el cilindro, la cara "arriba" es X local
-	burst.Acceleration = Vector3.new(0, -12, 0)
-	burst.Parent = pad
-
-	-- Zona de toque invisible (más alta que la placa para que Touched sea fiable al caminar)
-	local trigger = makePart("PlacaZona", Vector3.new(4.6, 2.5, 4.6), floor.CFrame * CFrame.new(cx, top + 1.25, cz), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, folder)
-	trigger.Transparency = 1
-	trigger.CanCollide = false
-	trigger.CanQuery = false
-	trigger.CastShadow = false
-	trigger.Touched:Connect(function(hit)
-		onPlateTouched(plot, hit)
-	end)
-
-	plot.PlatePad, plot.PlateRing = pad, ring
-	plot.PlateLabels = makeBillboard(trigger, Vector3.new(0, 3.2, 0), 260, 120, 60, 4)
-	plot.PlateLabels[1].Text = "Mejorar máquina"
-	plot.PlateLabels[1].TextColor3 = Color3.fromRGB(255, 225, 90)
-end
-
-local function buildMachine(plot, level: number)
-	local floor = plot.Floor
-	local folder = plot.MachineFolder
-	folder:ClearAllChildren()
-	plot.MachineBurst = nil
-	local stage = Config.getPlotMachineStage(level)
-	local top = floor.Size.Y / 2
-	local origin = floor.CFrame * CFrame.new(floor.Size.X / 2 - 4.5, top, floor.Size.Z / 2 - 5.5) * CFrame.Angles(0, math.rad(90), 0)
-	-- Marco local: X = eje de la barra, Z = largo del banco, Y = arriba (origen en el suelo)
-	local function P(name: string, shape: Enum.PartType, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material, extra: CFrame?)
-		local p = makePart(name, size, origin * CFrame.new(offset) * (extra or CFrame.new()), color, material, folder)
-		p.Shape = shape
-		p.CastShadow = false
-		return p
-	end
-	local steel, dark = Color3.fromRGB(205, 208, 214), Color3.fromRGB(48, 50, 60)
-	local accent = stage.Color
-	local BLOCK, CYL = Enum.PartType.Block, Enum.PartType.Cylinder
-
-	P("Base", BLOCK, Vector3.new(7.8, 0.3, 5), Vector3.new(0, 0.15, 0), dark, Enum.Material.Concrete)
-	-- Tiras de aspecto sobre la base (apoyadas encima, no coplanares con ella)
-	for _, side in { -1, 1 } do
-		local strip = P("Tira", BLOCK, Vector3.new(7.4, 0.08, 0.18), Vector3.new(0, 0.34, side * 2.3), accent, if stage.Glow then Enum.Material.Neon else Enum.Material.Metal)
-		strip.CanCollide = false
-	end
-	-- Banco: patas, asiento y respaldo acolchado
-	for _, z in { -1.5, 1.5 } do
-		P("Pata", BLOCK, Vector3.new(0.5, 1.3, 0.5), Vector3.new(0, 0.95, z), steel, Enum.Material.Metal)
-	end
-	P("Asiento", BLOCK, Vector3.new(1.5, 0.6, 4.2), Vector3.new(0, 1.9, 0.2), Color3.fromRGB(170, 45, 50), Enum.Material.Fabric)
-	P("Respaldo", BLOCK, Vector3.new(1.5, 0.5, 1.6), Vector3.new(0, 2.45, 2.0), Color3.fromRGB(150, 38, 44), Enum.Material.Fabric, CFrame.Angles(math.rad(-35), 0, 0))
-	-- Soportes y barra
-	for _, side in { -1, 1 } do
-		P("Soporte", BLOCK, Vector3.new(0.5, 3.4, 0.5), Vector3.new(side * 1.5, 2.0, -1.7), steel, Enum.Material.Metal)
-		P("Gancho", BLOCK, Vector3.new(0.5, 0.3, 0.9), Vector3.new(side * 1.5, 3.2, -1.3), dark, Enum.Material.Metal)
-	end
-	local bar = P("Barra", CYL, Vector3.new(7.6, 0.3, 0.3), Vector3.new(0, 3.4, -1.1), steel, Enum.Material.Metal)
-	-- Discos: más grandes, más numerosos y de mejor material a más nivel
-	for _, side in { -1, 1 } do
-		for k = 1, stage.Count do
-			local d = stage.Disc * (1 - (k - 1) * 0.12)
-			local disc = P("Disco", CYL, Vector3.new(0.5, d, d), Vector3.new(side * (2.4 + (k - 1) * 0.58), 3.4, -1.1), stage.Color, stage.Material)
-			if stage.Material == Enum.Material.Neon then
-				disc.CastShadow = false
-			end
-		end
-		P("Tope", CYL, Vector3.new(0.3, 0.6, 0.6), Vector3.new(side * (2.5 + stage.Count * 0.58), 3.4, -1.1), steel, Enum.Material.Metal)
-	end
-
-	-- Brillo y partículas
-	local emitter = Instance.new("ParticleEmitter")
-	emitter.Color = ColorSequence.new(accent, Color3.new(1, 1, 1))
-	emitter.LightEmission = 0.9
-	emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.7), NumberSequenceKeypoint.new(1, 0) })
-	emitter.Lifetime = NumberRange.new(0.8, 1.6)
-	emitter.Speed = NumberRange.new(5, 10)
-	emitter.SpreadAngle = Vector2.new(180, 180)
-	emitter.Rate = 0
-	emitter.Parent = bar
-	plot.MachineBurst = emitter
-	if stage.Glow then
-		local light = Instance.new("PointLight")
-		light.Color = accent
-		light.Brightness = 1.2
-		light.Range = 14
-		light.Shadows = false
-		light.Parent = bar
-		local sparkle = Instance.new("ParticleEmitter")
-		sparkle.Color = ColorSequence.new(accent)
-		sparkle.LightEmission = 1
-		sparkle.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
-		sparkle.Lifetime = NumberRange.new(1, 2)
-		sparkle.Speed = NumberRange.new(1, 3)
-		sparkle.Rate = 5
-		sparkle.SpreadAngle = Vector2.new(180, 180)
-		sparkle.Parent = bar
-	end
-
-	-- Cartel sobre la máquina
-	plot.MachineLabels = makeBillboard(bar, Vector3.new(0, 4.2, 0), 230, 80, 70, 2)
-	plot.MachineLabels[1].Text = "Mi máquina"
-	plot.MachineLabels[1].TextColor3 = Color3.fromRGB(255, 225, 90)
-	plot.MachineLabels[2].Text = ("Nv. %d %s  -  fuerza x%s"):format(level, stage.Name, NumberFormat.format(Config.getPlotMachineMultiplier(level)))
-end
-
--- Reconstruye placa y máquina solo cuando cambia algo (tamaño de la parcela / nivel) y refresca el cartel de la placa
-updateMachine = function(plot, data)
-	local level = data.PlotMachineLevel or 0
-	local sizeKey = plot.Floor.Size.X .. "x" .. plot.Floor.Size.Z
-	if plot.PlateKey ~= sizeKey then
-		plot.PlateKey = sizeKey
-		buildPlate(plot)
-	end
-	local machineKey = sizeKey .. ":" .. level
-	if plot.MachineKey ~= machineKey then
-		plot.MachineKey = machineKey
-		buildMachine(plot, level)
-	end
-	updatePlateGui(plot, data)
-end
-
-local function clearMachine(plot)
-	plot.PlateFolder:ClearAllChildren()
-	plot.MachineFolder:ClearAllChildren()
-	plot.PlateKey, plot.MachineKey, plot.PlateLabels, plot.PlatePad, plot.PlateRing, plot.PlateState = nil, nil, nil, nil, nil, nil
 end
 
 -- Mueve al personaje (PivotTo) al punto de aparición de su parcela. Devuelve true si había personaje con raíz.
@@ -676,7 +381,7 @@ local function refresh(player)
 		end
 	end
 
-	updateMachine(plot, data)
+	updateMachines(plot, data)
 
 	-- Reconstrucción de pedestales e ítems
 	plot.Content:ClearAllChildren()
@@ -764,12 +469,6 @@ local function registerPlot(model: Instance, generated: boolean)
 	local fence = Instance.new("Folder")
 	fence.Name = "Fence"
 	fence.Parent = model
-	local plateFolder = Instance.new("Folder")
-	plateFolder.Name = "Placa"
-	plateFolder.Parent = model
-	local machineFolder = Instance.new("Folder")
-	machineFolder.Name = "Maquina"
-	machineFolder.Parent = model
 	local borders, posts = {}, {}
 	for i = 1, 4 do
 		local border = makePart("Borde", Vector3.new(1, 1, 1), floor.CFrame, BORDER_FREE_COLOR, Enum.Material.Neon, model)
@@ -801,10 +500,12 @@ local function registerPlot(model: Instance, generated: boolean)
 	local plot = {
 		Model = model, Floor = floor, Content = content, Anchor = anchor, Spawn = spawn, Sign = sign, SignPosts = signPosts, BoardLabels = boardLabels,
 		NameLabel = nameLabel, Borders = borders, Posts = posts, Fence = fence, GateCaps = {},
-		PlateFolder = plateFolder, MachineFolder = machineFolder,
 		BaseSize = Vector3.new(floor.Size.X, 0, floor.Size.Z), Generated = generated,
 		Owner = nil, SlotOf = {}, Level = 0,
 	}
+	for _, pad in PlotMachines.List do
+		pad:attach(plot, model) -- carpetas de la placa y la máquina (plot.Pads)
+	end
 	placeSpawn(plot)
 	updateBorders(plot)
 	placeSign(plot)
@@ -883,7 +584,7 @@ local function release(player)
 		player.RespawnLocation = nil
 	end
 	plot.Content:ClearAllChildren()
-	clearMachine(plot)
+	clearMachines(plot)
 	setOwnerVisuals(plot)
 end
 
@@ -961,10 +662,12 @@ function PlotService.init()
 		release(player)
 		hooked[player] = nil
 		lastTeleport[player] = nil
-		lastPlate[player] = nil
+		for _, pad in PlotMachines.List do
+			pad:forget(player)
+		end
 	end)
 
-	-- Color verde/rojo de la placa según las monedas del dueño (las monedas cambian cada segundo por los ingresos)
+	-- Color verde/rojo de las placas según las monedas del dueño (las monedas cambian cada segundo por los ingresos)
 	task.spawn(function()
 		while true do
 			task.wait(0.5)
@@ -972,7 +675,9 @@ function PlotService.init()
 				local owner = plot.Owner
 				local data = owner and DataService.get(owner)
 				if data then
-					updatePlateGui(plot, data)
+					for _, pad in PlotMachines.List do
+						pad:updateGui(plot, data)
+					end
 				end
 			end
 		end

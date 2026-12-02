@@ -12,6 +12,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local TrainingService = require(script.Parent.TrainingService)
 local IncomeService = require(script.Parent.IncomeService)
+local SpeedService = require(script.Parent.SpeedService)
 local ZoneService = require(script.Parent.ZoneService)
 local TradeLock = require(script.Parent.TradeLock)
 
@@ -86,9 +87,11 @@ local function onRebirth(player)
 	data.Rebirths += 1
 	data.Strength = 0
 	data.Coins = 0
-	data.PlotMachineLevel = 0 -- la máquina personal también se reinicia (IncomeService.push repinta la parcela)
+	data.PlotMachineLevel = 0 -- las máquinas personales también se reinician (IncomeService.push repinta la parcela)
+	data.SpeedMachineLevel = 0
 
 	TrainingService.syncStats(player)
+	SpeedService.apply(player) -- vuelve a la velocidad base
 	ZoneService.pushState(player)
 	IncomeService.push(player) -- nuevos espacios (también repinta la parcela)
 	RebirthService.pushState(player)

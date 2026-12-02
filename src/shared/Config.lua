@@ -68,7 +68,7 @@ Config.Boosts = {
 
 -- Mundo generado por código (ZoneService/WorldBuilder/PlotService). Todo el mapa es UNA RECTA a lo largo del eje X con
 -- un camino central de RoadWidth studs de ancho (z entre -RoadWidth/2 y +RoadWidth/2):
---   x = 0 .. BaseLength            la Base: 4 parcelas a cada lado del camino, enfrentadas (Config.Plot)
+--   x = 0 .. BaseLength            la Base: 2 parcelas a cada lado del camino, enfrentadas (Config.Plot; servidores de 4)
 --   x = BaseLength + (i-1) x ZoneLength ..  el tramo de la zona i (Playa, Selva, Volcán, Glaciar, Cielo, Espacio),
 --                                   con su arco de entrada y la arena de su jefe a un lado del camino.
 Config.World = {
@@ -246,8 +246,9 @@ Config.Plot = {
 	SlotsPerRebirth = 2, -- cada rebirth añade espacios
 	-- Parcelas generadas por código (la Base, al inicio del camino) si no existe Workspace.Plots:
 	-- PerSide parcelas a cada lado del camino, enfrentadas, con la entrada mirando al camino.
-	PerSide = 4,
-	Count = 8, -- 2 x PerSide
+	-- Servidores de 4 jugadores: Count = 4 (2 a cada lado). Game Settings > Máximo de jugadores debe ser 4 (ver README).
+	PerSide = 2,
+	Count = 4, -- 2 x PerSide = jugadores máximos por servidor
 	CellSize = 72, -- ancho de la celda de cada parcela a lo largo del camino (studs)
 	RoadGap = 4, -- acera entre el borde del camino y la entrada de la parcela
 	BaseSize = 60, -- lado inicial de la parcela
@@ -344,6 +345,41 @@ end
 function Config.getPlotMachineStage(level: number): any
 	local stage = math.min(math.floor(level / Config.PlotMachine.StageEvery), #Config.PlotMachine.Stages)
 	return Config.PlotMachine.Stages[stage], stage
+end
+
+-- Máquina de VELOCIDAD de la parcela (cinta de correr, al otro lado de la entrada que la de fuerza). Su nivel sube
+-- Humanoid.WalkSpeed (SpeedService, en servidor): BaseWalkSpeed + nivel x SpeedPerLevel (nivel 30 -> 76). Se reinicia con
+-- el rebirth, igual que la de fuerza. Más barata que la de fuerza (50 x 1.4^n frente a 100 x 1.45^n): es comodidad, no
+-- progreso obligatorio. Coste acumulado hasta el nivel máximo ~3M (la de fuerza llega a 15M en el nivel 30).
+Config.SpeedMachine = {
+	BaseCost = 50,
+	CostGrowth = 1.4,
+	BaseWalkSpeed = 16, -- velocidad de Roblox por defecto
+	SpeedPerLevel = 2,
+	MaxLevel = 30,
+	PlateCooldown = 1,
+	StageEvery = 10, -- el aspecto cambia cada N niveles
+	-- Aspecto por etapa (0 = niveles 0-9, 1 = 10-19...): color del acento de la cinta y brillo
+	Stages = {
+		[0] = { Name = "Básica", Color = Color3.fromRGB(120, 130, 150), Glow = false },
+		[1] = { Name = "Turbo", Color = Color3.fromRGB(70, 170, 255), Glow = false },
+		[2] = { Name = "Pro", Color = Color3.fromRGB(60, 225, 255), Glow = true },
+		[3] = { Name = "Rayo", Color = Color3.fromRGB(190, 255, 255), Glow = true },
+	},
+}
+
+function Config.getSpeedMachineCost(level: number): number
+	return math.floor(Config.SpeedMachine.BaseCost * Config.SpeedMachine.CostGrowth ^ level)
+end
+
+function Config.getWalkSpeed(level: number): number
+	local SM = Config.SpeedMachine
+	return SM.BaseWalkSpeed + math.clamp(level, 0, SM.MaxLevel) * SM.SpeedPerLevel
+end
+
+function Config.getSpeedMachineStage(level: number): any
+	local stage = math.min(math.floor(level / Config.SpeedMachine.StageEvery), #Config.SpeedMachine.Stages)
+	return Config.SpeedMachine.Stages[stage], stage
 end
 
 -- Rebirth. El rebirth n (n = rebirths actuales) exige:

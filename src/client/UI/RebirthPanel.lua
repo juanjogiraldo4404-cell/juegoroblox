@@ -72,7 +72,7 @@ local function rebuild()
 	else
 		addLabel(("La parcela crece en %d rebirth(s) más"):format(untilGrowth), Color3.fromRGB(190, 190, 200), 14, 13, 22)
 	end
-	addLabel("Se reinician: Fuerza, Monedas y el nivel de tu máquina. Se mantienen: objetos, inventario, zonas y mascotas.", Color3.fromRGB(190, 190, 200), 14, 20, 52)
+	addLabel("Se reinician: Fuerza, Monedas y el nivel de tus máquinas (fuerza y velocidad). Se mantienen: objetos, inventario, zonas y mascotas.", Color3.fromRGB(190, 190, 200), 14, 20, 52)
 
 	doButton.Active = allMet
 	doButton.AutoButtonColor = allMet
@@ -115,7 +115,7 @@ function RebirthPanel.init(gui: ScreenGui)
 		if not doButton.Active then
 			return
 		end
-		Confirm.ask("¿Hacer rebirth? Perderás tu Fuerza, Monedas y el nivel de tu máquina. Mantienes objetos, inventario y zonas.", function()
+		Confirm.ask("¿Hacer rebirth? Perderás tu Fuerza, Monedas y el nivel de tus máquinas (fuerza y velocidad). Mantienes objetos, inventario y zonas.", function()
 			Remotes.getEvent("Rebirth"):FireServer()
 			panel.Visible = false
 		end)

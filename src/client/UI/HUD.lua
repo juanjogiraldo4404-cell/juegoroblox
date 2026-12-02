@@ -29,7 +29,7 @@ local HUD = {}
 
 local lastSent = 0
 local lastPointer = nil -- última posición de clic/tap (para el número flotante)
-local trainButton, buttonScale, gui, autoButton, incomeLabel
+local trainButton, buttonScale, gui, autoButton, incomeLabel, speedLabel
 local pills = {} -- [clave] = { Label, Scale, Target, Shown }
 
 -- Boosts: segundos restantes recibidos del servidor y momento de recepción (cuenta atrás local)
@@ -168,6 +168,13 @@ local function onStatsChanged(stats)
 	end
 end
 
+-- Chip de velocidad (👟): WalkSpeed que fija el servidor según la máquina de velocidad de la parcela
+local function onSpeedChanged(payload)
+	if speedLabel and type(payload) == "table" and type(payload.WalkSpeed) == "number" then
+		speedLabel.Text = tostring(math.floor(payload.WalkSpeed + 0.5))
+	end
+end
+
 local function formatTime(seconds: number): string
 	seconds = math.max(0, math.ceil(seconds))
 	return string.format("%02d:%02d", seconds // 60, seconds % 60)
@@ -286,6 +293,20 @@ function HUD.init()
 		boostFrames[name] = { Frame = chip, Label = timeLabel }
 	end
 
+	-- Chip pequeño de velocidad 👟 (siempre visible, encima de los chips de boosts)
+	local speedChip = Instance.new("Frame")
+	speedChip.Name = "SpeedChip"
+	speedChip.LayoutOrder = 0
+	speedChip.Size = UDim2.fromOffset(100, 30)
+	speedChip.BackgroundColor3 = Color3.new(1, 1, 1)
+	speedChip:SetAttribute("Styled", true)
+	Theme.corner(speedChip, UDim.new(0.5, 0))
+	Theme.gradient(speedChip, Theme.Palette.Teal[1], Theme.Palette.Teal[2])
+	Theme.stroke(speedChip, 3, Theme.STROKE_DARK, true)
+	speedChip.Parent = chips
+	Theme.label(speedChip, "👟", UDim2.fromOffset(34, 30), UDim2.fromOffset(6, 0), 18)
+	speedLabel = Theme.label(speedChip, tostring(Config.getWalkSpeed(0)), UDim2.new(1, -44, 1, 0), UDim2.fromOffset(40, 0), 20)
+
 	-- Botón ENTRENAR grande, verde brillante, abajo al centro
 	trainButton = Theme.button(gui, "💪 ENTRENAR", Theme.Palette.Green, UDim2.fromOffset(260, 84), nil, 34)
 	trainButton.Name = "TrainButton"
@@ -338,6 +359,7 @@ function HUD.init()
 
 	Remotes.getEvent("StatsChanged").OnClientEvent:Connect(onStatsChanged)
 	Remotes.getEvent("BoostsChanged").OnClientEvent:Connect(onBoostsChanged)
+	Remotes.getEvent("SpeedChanged").OnClientEvent:Connect(onSpeedChanged)
 	task.spawn(function()
 		while true do
 			updateBoostLabels()

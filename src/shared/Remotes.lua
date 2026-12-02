@@ -49,6 +49,7 @@ end
 if RunService:IsServer() then
 	Remotes.getEvent("Train")
 	Remotes.getEvent("StatsChanged")
+	Remotes.getEvent("SpeedChanged") -- servidor -> cliente: { WalkSpeed, Level } (velocidad por la máquina, para el HUD)
 	Remotes.getEvent("BoostsChanged") -- servidor -> cliente: { [boost] = segundos restantes }
 	Remotes.getEvent("ZoneStateChanged") -- servidor -> cliente: { DiscoveredZones }
 	Remotes.getEvent("TeleportToZone") -- cliente -> servidor: zoneId

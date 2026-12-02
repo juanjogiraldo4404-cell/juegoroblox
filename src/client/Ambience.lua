@@ -21,8 +21,17 @@ local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
 end
 
--- Perfil de iluminación por zona
+-- Perfil de iluminación por zona. "Base" (la zona de parcelas, antes de la Playa) es de día natural.
 local PROFILES = {
+	Base = {
+		ClockTime = 13, Brightness = 2.4, Ambient = rgb(120, 130, 140), OutdoorAmbient = rgb(150, 165, 180),
+		FogColor = rgb(195, 220, 240), FogStart = 300, FogEnd = 2200, ExposureCompensation = 0.05,
+		Atmosphere = { Density = 0.3, Offset = 0.25, Color = rgb(199, 222, 245), Decay = rgb(255, 225, 180), Glare = 0.15, Haze = 1.2 },
+		ColorCorrection = { Brightness = 0.02, Contrast = 0.08, Saturation = 0.2, TintColor = rgb(255, 252, 244) },
+		Bloom = { Intensity = 0.5, Size = 24, Threshold = 1.0 },
+		SunRays = { Intensity = 0.2, Spread = 0.7 },
+		Stars = 0,
+	},
 	Playa = {
 		ClockTime = 14, Brightness = 2.4, Ambient = rgb(120, 130, 140), OutdoorAmbient = rgb(150, 170, 190),
 		FogColor = rgb(190, 225, 245), FogStart = 200, FogEnd = 1800, ExposureCompensation = 0.1,
@@ -248,8 +257,24 @@ end
 -- Zona actual
 -- ---------------------------------------------------------------------------
 
-local function zoneAt(x: number): string
-	return Config.Zones[Config.getZoneIndexAtX(x)].Id
+-- Índice de tramo: 0 = Base (x < BaseLength), 1..6 = zonas
+local function indexAt(x: number): number
+	if x < Config.World.BaseLength then
+		return 0
+	end
+	return Config.getZoneIndexAtX(x)
+end
+
+local function zoneIdOfIndex(index: number): string
+	return if index == 0 then "Base" else Config.Zones[index].Id
+end
+
+local function startX(index: number): number
+	return if index == 0 then 0 else Config.getZoneX0(index)
+end
+
+local function endX(index: number): number
+	return if index == 0 then Config.World.BaseLength else Config.getZoneX0(index) + Config.World.ZoneLength
 end
 
 local function setZone(zoneId: string, instant: boolean)
@@ -268,7 +293,7 @@ function Ambience.init()
 	createEffects()
 	createEmitters()
 	createSounds()
-	setZone(Config.Zones[1].Id, true)
+	setZone("Base", true) -- se aparece en la Base
 
 	RunService.Heartbeat:Connect(followPlayer)
 	task.spawn(function()
@@ -276,16 +301,14 @@ function Ambience.init()
 			local character = Players.LocalPlayer.Character
 			local root = character and character:FindFirstChild("HumanoidRootPart")
 			if root then
-				-- Se evita cambiar de zona por pequeños pasos en el borde (histéresis de 10 studs)
+				-- Histéresis de 10 studs en el borde para no cambiar de perfil por pequeños pasos
 				local x = root.Position.X
-				local zone = zoneAt(x)
-				if zone ~= currentZone then
-					local index = Config.ZoneIndexById[zone]
-					local limit = Config.getZoneX0(index)
-					local nextEdge = if Config.ZoneIndexById[currentZone] < index then limit + 10 else limit + Config.World.ZoneLength - 10
-					if (Config.ZoneIndexById[currentZone] < index and x >= nextEdge) or (Config.ZoneIndexById[currentZone] > index and x <= nextEdge) then
-						setZone(zone, false)
-					end
+				local newIndex = indexAt(x)
+				local curIndex = if currentZone == "Base" then 0 else Config.ZoneIndexById[currentZone]
+				if newIndex > curIndex and x >= startX(newIndex) + 10 then
+					setZone(zoneIdOfIndex(newIndex), false)
+				elseif newIndex < curIndex and x <= endX(newIndex) - 10 then
+					setZone(zoneIdOfIndex(newIndex), false)
 				end
 			end
 			task.wait(0.5)

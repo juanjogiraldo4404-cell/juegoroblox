@@ -128,6 +128,7 @@ function ZoneService.init()
 			buildZone(index, zonesRoot)
 		end
 		WorldBuilder.buildTransitions()
+		WorldBuilder.buildBoundary(zonesRoot) -- cordillera de Terrain y paredes invisibles alrededor de todo el mapa
 		if not Workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
 			WorldBuilder.buildFallbackSpawn(zonesRoot) -- solo respaldo (PlotService lo activa si no hay parcela libre)
 		end

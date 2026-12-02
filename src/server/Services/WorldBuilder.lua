@@ -1,7 +1,7 @@
 --!nonstrict
 -- Generador del mapa con Terrain (se usa solo si no existe Workspace.Zones, ver ZoneService).
 -- EL MAPA ES UNA RECTA a lo largo del eje X con un camino central de Config.World.RoadWidth (40) studs de ancho:
---   Base (x 0 .. BaseLength): 4 parcelas a cada lado del camino, enfrentadas (las crea PlotService; aquí el terreno).
+--   Base (x 0 .. BaseLength): 2 parcelas a cada lado del camino, enfrentadas (las crea PlotService; aquí el terreno).
 --   Tramos de zona (Playa, Selva, Volcán, Glaciar, Cielo, Espacio), uno tras otro: cada uno con su arco de entrada,
 --   terreno/decoración a los lados y la ARENA circular de su jefe a un lado del camino, al final del tramo
 --   (el lado alterna: Playa -Z, Selva +Z...). Nada bloquea la franja del camino (|z| < RoadWidth/2).
@@ -9,6 +9,8 @@
 --   Playa (Sand + Water, palmeras, muelle), Selva (Grass/LeafyGrass, árboles, rocas, lianas),
 --   Volcán (Basalt/CrackedLava, lava neón, volcán con humo y fuego), Glaciar (Snow/Glacier/Ice, pinos, nieve),
 --   Cielo (isla de Grass flotante, nubes, islas pequeñas, arcoíris) y Espacio (Asphalt/Slate, cristales neón, estrellas).
+-- La Base (parcelas) es de pasto natural; las zonas conservan su terreno temático. Todo el mapa está rodeado por una
+-- cordillera continua de Terrain (WorldBuilder.buildBoundary) con el material adaptado a cada tramo, y paredes invisibles.
 -- Rendimiento: todo anclado, decoración pequeña sin sombra y follaje sin colisión; cantidades moderadas.
 --
 -- Suelo jugable de cada zona en y = 0 (las colinas interiores solo en los bordes |z| > 34).
@@ -640,6 +642,101 @@ function WorldBuilder.buildTransitions()
 	end
 end
 
+-- Cordillera continua que rodea TODO el mapa (Base + zonas) y paredes invisibles. Se llama una vez, tras generar las
+-- zonas. La zona jugable es x in [BOUNDS.XMin, BOUNDS.XMax], |z| <= 100. Cada "pico" es una FillBall grande (Rock/Slate)
+-- con lóbulos más pequeños y cima de Grass o Snow según la altura; los centros quedan a 0.92 r del límite, así la base toca
+-- el suelo jugable sin cubrir el camino (a lo sumo un voladizo de ~8 studs a gran altura, fuera de la zona jugable).
+local BOUNDS_Z = 100
+local WALL_Z = 96 -- las paredes invisibles quedan algo dentro del pasto, antes de cualquier voladizo
+
+function WorldBuilder.buildBoundary(parent: Instance)
+	local rng = Random.new(SEED + 777)
+	local xMin = -40
+	local xMax = Config.getZoneX0(#Config.Zones + 1) + 60 -- incluye la isla final del Espacio
+
+	-- (px, pz) = punto del límite; (nx, nz) = normal hacia fuera; (tx, tz) = tangente
+	-- Materiales de la montaña según la X del tramo: { cuerpo A, cuerpo B, cima baja, pie de monte, nieve en picos }
+	local function mats(x: number)
+		if x < Config.World.BaseLength then
+			return { M.Rock, M.Slate, M.Grass, M.Grass, true }
+		end
+		local id = Config.Zones[Config.getZoneIndexAtX(x)].Id
+		if id == "Playa" then
+			return { M.Sandstone, M.Limestone, M.Sand, M.Sand, false }
+		elseif id == "Selva" then
+			return { M.Rock, M.Slate, M.LeafyGrass, M.LeafyGrass, false }
+		elseif id == "Volcan" then
+			return { M.Basalt, M.Rock, M.Basalt, M.Basalt, false }
+		elseif id == "Glaciar" then
+			return { M.Rock, M.Glacier, M.Snow, M.Snow, true }
+		elseif id == "Cielo" then
+			return { M.Rock, M.Limestone, M.Grass, M.Grass, true }
+		end
+		return { M.Slate, M.Basalt, M.Slate, M.Asphalt, false }
+	end
+
+	local function peak(px: number, pz: number, nx: number, nz: number, tx: number, tz: number, r: number)
+		local mt = mats(px + nx * r * 0.92 + 0) -- la X del centro decide el material
+		local cy = r * 0.35
+		local cx, cz = px + nx * r * 0.92, pz + nz * r * 0.92
+		ball(cx, cy, cz, r, if rng:NextNumber() < 0.5 then mt[1] else mt[2])
+		for _ = 1, 2 do -- lóbulos irregulares sobre el cuerpo principal
+			local sr = r * rng:NextNumber(0.3, 0.45)
+			local off = rng:NextNumber(-0.5, 0.5) * r
+			local out = rng:NextNumber(0, 0.4) * r
+			local lx, lz = cx + tx * off + nx * out, cz + tz * off + nz * out
+			local ly = cy + r * rng:NextNumber(0.5, 0.7)
+			ball(lx, ly, lz, sr, if rng:NextNumber() < 0.5 then mt[1] else mt[2])
+			local top = ly + sr
+			if top > 150 and mt[5] then
+				ball(lx, ly + sr * 0.35, lz, sr * 0.7, M.Snow) -- nieve en los picos más altos
+			elseif rng:NextNumber() < 0.35 then
+				ball(lx, ly + sr * 0.3, lz, sr * 0.6, mt[3]) -- cima del material del tramo
+			end
+		end
+		-- Pie de monte de pasto (colinas bajas y suaves delante de la pared)
+		local fr = rng:NextNumber(16, 28)
+		ball(px + nx * fr * 0.7 + tx * rng:NextNumber(-20, 20), -fr * 0.45, pz + nz * fr * 0.7 + tz * rng:NextNumber(-20, 20), fr, mt[4])
+	end
+
+	-- Lados norte y sur (se extienden hasta pasar las esquinas)
+	for _, side in { -1, 1 } do
+		local x = xMin - 130
+		while x < xMax + 130 do
+			local r = rng:NextNumber(80, 120)
+			peak(x, side * BOUNDS_Z, 0, side, 1, 0, r)
+			x += r * 0.9
+		end
+	end
+	-- Extremos oeste (x = xMin) y este (x = xMax)
+	for _, end_ in { -1, 1 } do
+		local z = -BOUNDS_Z
+		while z < BOUNDS_Z do
+			local r = rng:NextNumber(80, 120)
+			peak(if end_ < 0 then xMin else xMax, z, end_, 0, 0, 1, r)
+			z += r * 0.9
+		end
+	end
+
+	-- Paredes invisibles (altas, sólidas) para que nadie salga del mapa
+	local folder = Instance.new("Folder")
+	folder.Name = "Limites"
+	folder.Parent = parent
+	local H, T = 600, 6
+	local function wall(name: string, size: Vector3, position: Vector3)
+		local w = invisiblePart(name, size, position, folder)
+		w.CanCollide = true
+		w.CanQuery = true
+		return w
+	end
+	local lenX = xMax - xMin + 2 * T
+	local cxm = (xMin + xMax) / 2
+	wall("ParedNorte", Vector3.new(lenX, H, T), Vector3.new(cxm, H / 2 - 20, WALL_Z + T / 2))
+	wall("ParedSur", Vector3.new(lenX, H, T), Vector3.new(cxm, H / 2 - 20, -WALL_Z - T / 2))
+	wall("ParedOeste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMin + 4 - T / 2, H / 2 - 20, 0))
+	wall("ParedEste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMax + T / 2, H / 2 - 20, 0))
+end
+
 -- Spawn de RESPALDO (marmol, plano): solo se activa si un jugador no tiene parcela (servidor lleno). PlotService lo
 -- deja desactivado (Enabled = false) y crea un SpawnLocation propio por parcela.
 function WorldBuilder.buildFallbackSpawn(parent: Instance): SpawnLocation
@@ -659,7 +756,7 @@ function WorldBuilder.buildFallbackSpawn(parent: Instance): SpawnLocation
 end
 
 -- Terreno de la Base: césped a ambos lados del camino (que arranca en x = 0) con aceras, farolas, setos y un arco
--- "BASE". Las parcelas (4 por lado) las coloca PlotService encima.
+-- "BASE". Las parcelas (2 por lado) las coloca PlotService encima.
 function WorldBuilder.buildBase(parent: Instance)
 	if not painted then
 		painted = true

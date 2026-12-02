@@ -12,7 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local DataService = {}
 
-local CURRENT_VERSION = 9
+local CURRENT_VERSION = 10
 
 local function defaultBoosts()
 	local boosts = {}
@@ -41,6 +41,7 @@ local function defaultProfile()
 		Daily = { Streak = 0, LastClaim = 0 }, -- Streak = último día (1-7) cobrado; LastClaim = os.time() del cobro
 		RedeemedCodes = {}, -- { [CODIGO] = true }
 		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela, la única máquina (se reinicia con el rebirth)
+		SpeedMachineLevel = 0, -- nivel de la máquina de velocidad (cinta) de la parcela (se reinicia con el rebirth)
 		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}
 end
@@ -105,6 +106,10 @@ local migrations = {
 		data.UnlockedMachines = nil
 		data.CurrentMachine = nil
 		data.PlotMachineLevel = math.clamp(math.floor(data.PlotMachineLevel or 0), 0, Config.PlotMachine.MaxLevel)
+	end,
+	-- v9 -> v10: máquina de velocidad de la parcela
+	[9] = function(data)
+		data.SpeedMachineLevel = 0
 	end,
 }
 
