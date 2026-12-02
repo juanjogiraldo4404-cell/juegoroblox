@@ -26,7 +26,7 @@ local function defaultProfile()
 	return {
 		Version = CURRENT_VERSION,
 		Strength = 0,
-		Coins = 0,
+		Coins = 200, -- monedas iniciales: alcanzan para la primera mejora de cada máquina (fuerza 100, velocidad 50)
 		Rebirths = 0,
 		Inventory = {}, -- { [Uid] = { Uid, ItemId, Rarity, ZoneId } }
 		PlotItems = {}, -- lista de Uid colocados (generan dinero/s)
