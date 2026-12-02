@@ -1,7 +1,7 @@
 --!nonstrict
 -- Generador del mapa en ESTILO CARTOON (se usa solo si no existe Workspace.Zones, ver ZoneService).
 -- EL MAPA ES UNA RECTA a lo largo del eje X con un camino central de Config.World.RoadWidth (40) studs de ancho:
---   Base (x 0 .. BaseLength): 2 parcelas a cada lado del camino, enfrentadas (las crea PlotService; aquí el suelo).
+--   Base (x BaseStartX .. BaseLength): 4 parcelas en fila mirando hacia delante y una plaza (las crea PlotService).
 --   Tramos de zona (Playa, Selva, Volcán, Glaciar, Cielo, Espacio), uno tras otro: cada uno con su arco de entrada,
 --   suelo/decoración a los lados y la ARENA circular de su jefe a un lado del camino, al final del tramo
 --   (el lado alterna: Playa -Z, Selva +Z...). Nada bloquea la franja del camino (|z| < RoadWidth/2).
@@ -193,7 +193,8 @@ end
 -- Llama fn(Vector3 suelo) en `count` posiciones libres. zMin/zMax limitan |z| (por defecto la zona jugable).
 -- La altura sale de las colinas registradas (el suelo es plano en y = 0).
 local function scatter(ctx, count: number, fn, zAbsMin: number?, zAbsMax: number?)
-	count = math.max(1, math.floor(count * (Config.World.DecorDensity or 1) + 0.5))
+	-- Las cantidades están pensadas para tramos de 240: se escalan al largo real y a la densidad elegida
+	count = math.max(1, math.floor(count * (Config.World.DecorDensity or 1) * (L / 240) + 0.5))
 	local rng = ctx.Rng
 	local placed, tries = 0, 0
 	while placed < count and tries < count * 16 do
@@ -641,7 +642,7 @@ local WALL_Z = 96 -- cara interior de la pared (las parcelas llegan a |z| = 84 y
 
 function WorldBuilder.buildBoundary(parent: Instance)
 	terrain:Clear() -- por si el lugar guardaba Terrain de versiones anteriores (montañas)
-	local xMin = -40
+	local xMin = Config.World.BaseStartX
 	local xMax = Config.getZoneX0(#Config.Zones + 1) + 60 -- incluye la isla final del Espacio
 	local color = Config.World.WallColor or rgb(96, 196, 104)
 	local height = Config.World.WallHeight or 70
@@ -699,74 +700,65 @@ function WorldBuilder.buildFallbackSpawn(parent: Instance): SpawnLocation
 end
 
 
--- Suelo de la Base: pasto verde brillante liso (Part SmoothPlastic) a ambos lados del camino (que arranca en x = 0), con
--- aceras crema, bordillos de colores, farolas, árboles cartoon, setos, flores y un arco "BASE". Las parcelas (2 por lado, cada
--- una con su color pastel y borde blanco) las coloca PlotService encima.
+-- Suelo de la Base: césped verde liso detrás y alrededor de las 4 parcelas (que van en fila, mirando a +X), una plaza
+-- crema delante de todas las entradas y el camino que sale de la plaza hacia la primera zona, con farolas, setos, flores y
+-- el arco "BASE". Las parcelas (cada una con su color pastel) las coloca PlotService encima.
 function WorldBuilder.buildBase(parent: Instance)
 	local rng = Random.new(SEED + 99)
+	local P = Config.Plot
 	local len = Config.World.BaseLength
-	local x0, x1, zExt = -40, len, 100
+	local x0, x1, zExt = Config.World.BaseStartX, len, 100
+	local front = P.FrontX
+	local rowHalf = P.Count * P.CellSize / 2 -- medio ancho de la fila de parcelas
 	fillBox(x0, x1, -8, 0, -zExt, zExt, C.Grass)
-	for _ = 1, 30 do
-		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(ROAD_HALF + 8, zExt - 8)
-		patch(rng:NextNumber(x0 + 8, x1 - 8), z, 8, 8, C.Grass2)
-	end
-	-- Camino (gris claro) y aceras (crema) hasta la entrada de las parcelas
-	local walk = ROAD_HALF + Config.Plot.RoadGap
-	fillBox(0, x1, -0.5, ROAD_TOP, -ROAD_HALF, ROAD_HALF, C.Pavement)
-	fillBox(0, x1, -0.5, 0.1, ROAD_HALF, walk, C.Sidewalk)
-	fillBox(0, x1, -0.5, 0.1, -walk, -ROAD_HALF, C.Sidewalk)
+	-- Plaza delante de las entradas (de lado a lado de la fila) y camino hacia la primera zona
+	local plazaEnd = front + 14
+	fillBox(front, plazaEnd, -0.5, 0.1, -rowHalf, rowHalf, C.Sidewalk)
+	fillBox(plazaEnd, x1, -0.5, ROAD_TOP, -ROAD_HALF, ROAD_HALF, C.Pavement)
 
 	local decor = Instance.new("Folder")
 	decor.Name = "BaseDecor"
 	decor.Parent = parent
 	local neon = rgb(120, 220, 255)
 	local flat = { CanCollide = false, CastShadow = false, CanTouch = false }
-	-- Bordes de colores del camino: tramos alternos rosa / amarillo / celeste / lila, con línea de neón blanca
+	-- Bordes de colores del camino (rosa / amarillo / celeste / lila)
 	local curbColors = { rgb(255, 130, 180), rgb(255, 224, 90), rgb(100, 200, 255), rgb(190, 140, 255) }
 	for _, side in { -1, 1 } do
 		local k = 0
-		for x = 0, len - 6, 6 do
+		for x = plazaEnd, len - 6, 6 do
 			k += 1
 			Props.part(decor, "Bordillo", Enum.PartType.Block, Vector3.new(6, 0.3, 1.2), CFrame.new(x + 3, 0.15, side * (ROAD_HALF - 0.6)), curbColors[k % #curbColors + 1], SP, flat)
 		end
 	end
-	for x = 8, len - 8, 20 do
-		Props.part(decor, "LineaCentral", Enum.PartType.Block, Vector3.new(8, 0.06, 0.8), CFrame.new(x, ROAD_TOP + 0.03, 0), Color3.new(1, 1, 1), SP, flat)
-	end
-	-- Farolas en las aceras, entre parcelas
-	for k = 1, Config.Plot.PerSide do
-		local x = k * Config.Plot.CellSize
-		for _, side in { -1, 1 } do
-			Props.lamp(decor, Vector3.new(x, 0, side * (walk - 1)), neon)
+	-- Borde de la plaza (bordillos de colores a lo largo del frente)
+	local k = 0
+	for z = -rowHalf, rowHalf - 6, 6 do
+		k += 1
+		if math.abs(z + 3) > ROAD_HALF then -- sin bordillo donde empieza el camino
+			Props.part(decor, "Bordillo", Enum.PartType.Block, Vector3.new(1.2, 0.3, 6), CFrame.new(plazaEnd - 0.6, 0.15, z + 3), curbColors[k % #curbColors + 1], SP, flat)
 		end
 	end
-	-- Setos y flores al fondo de las parcelas
-	for x = x0 + 5, x1 - 5, 7 do
+	-- Farolas en la plaza, entre parcelas
+	for i = 0, P.Count do
+		local z = (i - P.Count / 2) * P.CellSize
+		if math.abs(z) < ROAD_HALF + 2 then
+			continue -- sin farola delante del camino
+		end
+		Props.lamp(decor, Vector3.new(front + 3, 0, math.clamp(z, -rowHalf + 2, rowHalf - 2)), neon)
+	end
+	-- Setos y flores a los lados del camino, delante de la plaza
+	for x = plazaEnd + 4, x1 - 4, 7 do
 		for _, side in { -1, 1 } do
-			Props.bush(decor, Vector3.new(x, 0, side * (zExt - 4)), rng, rgb(70, 214, 100))
+			Props.bush(decor, Vector3.new(x, 0, side * (zExt - 6)), rng, rgb(70, 214, 100))
 		end
 	end
-	for _ = 1, 40 do
-		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(zExt - 14, zExt - 6)
-		Props.flower(decor, Vector3.new(rng:NextNumber(x0 + 4, x1 - 4), 0, z), rng)
+	for _ = 1, 20 do
+		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(ROAD_HALF + 4, zExt - 10)
+		Props.flower(decor, Vector3.new(rng:NextNumber(plazaEnd + 3, x1 - 3), 0, z), rng)
 	end
-	-- Césped oeste (detrás del arco, x < 0): árboles cartoon, flores y rocas redondeadas
-	for _ = 1, 9 do
-		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(walk + 4, zExt - 14)
-		Props.jungleTree(decor, Vector3.new(rng:NextNumber(x0 + 6, -8), 0, z), rng)
-	end
-	for _ = 1, 24 do
-		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(walk + 2, zExt - 8)
-		Props.flower(decor, Vector3.new(rng:NextNumber(x0 + 4, -4), 0, z), rng)
-	end
-	for _ = 1, 4 do
-		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(walk + 6, zExt - 12)
-		Props.rock(decor, Vector3.new(rng:NextNumber(x0 + 6, -8), 0, z), rng, C.Rock)
-	end
-	-- Arco de la Base al inicio del camino
+	-- Arco de la Base al final de la plaza, donde empieza el camino hacia los jefes
 	local theme = { Pillar = rgb(255, 255, 255), PillarMaterial = SP, Trim = neon }
-	Props.arch(decor, CFrame.lookAt(Vector3.new(2, 0, 0), Vector3.new(100, 0, 0)), "BASE", "Tu parcela está a los lados del camino", theme, rgb(255, 140, 190), rgb(120, 110, 255), Config.World.RoadWidth + 6)
+	Props.arch(decor, CFrame.lookAt(Vector3.new(plazaEnd + 6, 0, 0), Vector3.new(plazaEnd + 100, 0, 0)), "JEFES", "Sigue el camino para luchar", theme, rgb(255, 140, 190), rgb(120, 110, 255), Config.World.RoadWidth + 6)
 end
 
 return WorldBuilder

@@ -6,8 +6,8 @@
 --
 -- Contrato de un mapa propio: Workspace.Plots/<cualquier nombre> (Model o Folder) con una BasePart "Floor"
 -- (el centro, la orientación y el tamaño X/Z de la parcela; el frente/entrada es +Z local, el cartel va atrás).
--- Si no existe Workspace.Plots se genera la Base: 2 parcelas a cada lado del camino recto (x = 0 .. BaseLength),
--- enfrentadas, todas iguales y con la entrada mirando al camino. Al crecer, la entrada se queda fija junto al camino.
+-- Si no existe Workspace.Plots se genera la Base: 4 parcelas en fila, una al lado de otra, todas mirando hacia delante
+-- (hacia el camino de los jefes). Al crecer, la entrada se queda fija y la parcela crece hacia atrás.
 --
 -- APARECER EN LA PARCELA (robusto, no depende del orden de eventos):
 --   1. La parcela se asigna en PlayerAdded (sin esperar a la carga de datos).
@@ -17,10 +17,9 @@
 --   3. Red de seguridad: en cada CharacterAdded (espera HumanoidRootPart) y al asignar la parcela con un personaje ya
 --      existente se hace PivotTo a la parcela, comprobando y reintentando unos instantes por si el motor recoloca al
 --      personaje después de CharacterAdded.
--- Junto a la entrada hay dos máquinas personales, cada una con su placa de mejora (lógica común en PlotUpgradePad,
--- definiciones en PlotMachines): a la derecha el banco de pesas (fuerza, placa naranja; data.PlotMachineLevel) y a la
--- izquierda la cinta de correr (velocidad, placa cian; data.SpeedMachineLevel). Pisar la placa (solo el dueño, debounce
--- 1 s) sube un nivel pagando monedas.
+-- Junto a la entrada está la máquina personal (banco de pesas, fuerza; data.PlotMachineLevel) con su placa de mejora
+-- (lógica en PlotUpgradePad, definición en PlotMachines). Pisar la placa (solo el dueño) sube un nivel pagando monedas.
+-- Estar junto a la máquina hace entrenar solo (repeticiones, remote TrainRep validado aquí por distancia).
 -- Las máquinas y placas se construyen al iniciar el servidor para TODAS las parcelas (con o sin dueño, nivel 0); el dueño solo
 -- cambia el texto/estado y el nivel (refresh). Liberar una parcela la devuelve a nivel 0 sin borrar nada.
 -- Estilo cartoon: todo SmoothPlastic, suelo de cada parcela de un color pastel propio y borde blanco.
@@ -38,6 +37,7 @@ local IncomeService = require(script.Parent.IncomeService)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 local PlotUpgradePad = require(script.Parent.PlotUpgradePad)
 local PlotMachines = require(script.Parent.PlotMachines)
+local TrainingService = require(script.Parent.TrainingService)
 local Sfx = require(script.Parent.Parent.Sfx)
 
 local PlotService = {}
@@ -553,25 +553,23 @@ local function registerPlot(model: Instance, generated: boolean)
 	updateMachines(plot, nil)
 end
 
--- La Base: PerSide parcelas a cada lado del camino recto (eje X), enfrentadas. Las impares quedan en -Z y las pares en +Z;
--- todas iguales, con el frente (+Z local del suelo) mirando al camino y la entrada a RoadGap studs de su borde.
+-- La Base: Count parcelas EN FILA a lo ancho (eje Z), todas iguales y mirando hacia delante (+X, hacia el camino de los
+-- jefes). El frente (+Z local del suelo) queda en x = Config.Plot.FrontX y la parcela se extiende hacia atrás (-X).
 local function generatePlots(): Folder
-	local P, W = Config.Plot, Config.World
+	local P = Config.Plot
 	local folder = Instance.new("Folder")
 	folder.Name = "Plots"
 
-	WorldBuilder.buildBase(folder) -- terreno de césped, camino, aceras, farolas, setos y arco
+	WorldBuilder.buildBase(folder) -- césped, plaza, camino, farolas y arco
 
-	local entranceZ = W.RoadWidth / 2 + P.RoadGap -- |z| del borde frontal de cada parcela
+	-- Girar 90° en Y lleva el +Z local (frente) a +X del mundo
+	local facing = CFrame.Angles(0, math.pi / 2, 0)
 	for i = 1, P.Count do
-		local column = (i - 1) // 2
-		local south = (i - 1) % 2 == 0 -- sur = -Z (frente hacia +Z); norte = +Z (frente hacia -Z)
-		local x = (column + 0.5) * P.CellSize
-		local center = Vector3.new(x, 0.2, (if south then -1 else 1) * (entranceZ + P.BaseSize / 2))
+		local z = (i - (P.Count + 1) / 2) * P.CellSize
+		local center = Vector3.new(P.FrontX - P.BaseSize / 2, 0.2, z)
 		local model = Instance.new("Model")
 		model.Name = "Plot" .. i
-		local cf = CFrame.new(center) * (if south then CFrame.new() else CFrame.Angles(0, math.pi, 0))
-		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), cf, PLOT_COLORS[(i - 1) % #PLOT_COLORS + 1], SP, model)
+		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), CFrame.new(center) * facing, PLOT_COLORS[(i - 1) % #PLOT_COLORS + 1], SP, model)
 		model.Parent = folder
 	end
 	folder.Parent = Workspace
@@ -680,6 +678,27 @@ function PlotService.init()
 		end
 	end
 	DataService.PlayerLoaded:Connect(onReady)
+
+	-- Repeticiones en la máquina de la parcela: solo el dueño, junto a SU máquina y al ritmo de Config.Training.RepSeconds
+	local lastRep = {}
+	Remotes.getEvent("TrainRep").OnServerEvent:Connect(function(player)
+		local now = os.clock()
+		local T = Config.Training
+		if lastRep[player] and now - lastRep[player] < T.RepSeconds * 0.8 then
+			return
+		end
+		local plot = plotOf[player]
+		local root = getRoot(player)
+		local machinePos = plot and PlotMachines.Strength:machinePosition(plot)
+		if not root or not machinePos or (root.Position - machinePos).Magnitude > T.RepRange + 4 then
+			return
+		end
+		lastRep[player] = now
+		TrainingService.trainRep(player)
+	end)
+	Players.PlayerRemoving:Connect(function(player)
+		lastRep[player] = nil
+	end)
 	IncomeService.Changed:Connect(onReady)
 
 	-- Cada aparición (inicial y tras morir): esperar HumanoidRootPart y llevar al jugador a su parcela

@@ -17,6 +17,10 @@ Config.Training = {
 	StrengthPerClick = 1, -- fuerza base por clic
 	MinCooldown = 0.15, -- segundos mínimos entre entrenamientos (validado en servidor)
 	CooldownTolerance = 0.9, -- tolerancia por jitter de red (0.9 = 90% del cooldown)
+	-- Entrenar en la máquina de tu parcela: estando cerca haces repeticiones solo (animación + "¡HUSS!")
+	RepSeconds = 1.0, -- duración de una repetición
+	RepStrength = 8, -- cada repetición vale lo que 8 clics (x multiplicadores de máquina, rebirth y pociones)
+	RepRange = 12, -- distancia máxima a tu máquina para entrenar en ella
 }
 
 -- Rarezas. Chance = probabilidad base de la tirada de botín (suman 1).
@@ -68,14 +72,14 @@ Config.Boosts = {
 
 -- Mundo generado por código (ZoneService/WorldBuilder/PlotService). Todo el mapa es UNA RECTA a lo largo del eje X con
 -- un camino central de RoadWidth studs de ancho (z entre -RoadWidth/2 y +RoadWidth/2):
---   x = 0 .. BaseLength            la Base: 2 parcelas a cada lado del camino, enfrentadas (Config.Plot; servidores de 4)
+--   x = BaseStartX .. BaseLength   la Base: 4 parcelas en fila mirando hacia delante + plaza (Config.Plot; servidores de 4)
 --   x = BaseLength + (i-1) x ZoneLength ..  el tramo de la zona i (Playa, Selva, Volcán, Glaciar, Cielo, Espacio),
 --                                   con su arco de entrada y la arena de su jefe a un lado del camino.
 Config.World = {
-	ZoneLength = 240, -- largo de cada tramo en el eje X
+	ZoneLength = 170, -- largo de cada tramo en el eje X (etapas cortas)
 	ZoneWidth = 200, -- ancho del terreno de cada tramo (eje Z, +-100 desde el camino)
 	RoadWidth = 40, -- ancho del camino central (nada bloquea esta franja)
-	BaseLength = 0, -- se calcula más abajo: Config.Plot.PerSide x Config.Plot.CellSize
+	BaseLength = 0, -- se calcula más abajo: Config.Plot.FrontX + Config.Plot.PlazaLength
 	ArenaRadius = 30, -- radio de la arena circular del jefe (a un lado del camino, al final del tramo)
 	TeleportCooldown = 1, -- segundos mínimos entre teletransportes pedidos por el cliente
 	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
@@ -250,23 +254,25 @@ Config.Plot = {
 	MaxInventory = 300, -- objetos máximos guardados (al pasarse se venden solos los de menos valor no colocados)
 	BaseSlots = 6,
 	SlotsPerRebirth = 2, -- cada rebirth añade espacios
-	-- Parcelas generadas por código (la Base, al inicio del camino) si no existe Workspace.Plots:
-	-- PerSide parcelas a cada lado del camino, enfrentadas, con la entrada mirando al camino.
-	-- Servidores de 4 jugadores: Count = 4 (2 a cada lado). Game Settings > Máximo de jugadores debe ser 4 (ver README).
-	PerSide = 2,
-	Count = 4, -- 2 x PerSide = jugadores máximos por servidor
-	CellSize = 72, -- ancho de la celda de cada parcela a lo largo del camino (studs)
-	RoadGap = 4, -- acera entre el borde del camino y la entrada de la parcela
-	BaseSize = 60, -- lado inicial de la parcela
+	-- Parcelas generadas por código (la Base, al inicio del mapa) si no existe Workspace.Plots:
+	-- las Count parcelas van EN FILA, una al lado de otra (a lo ancho, eje Z), todas mirando hacia delante (+X, hacia
+	-- el camino de los jefes). Delante de ellas hay una plaza y luego empieza el camino.
+	-- Servidores de 4 jugadores: Count = 4. Game Settings > Máximo de jugadores debe ser 4 (ver README).
+	Count = 4, -- parcelas = jugadores máximos por servidor
+	CellSize = 47, -- ancho de la celda de cada parcela (eje Z); 4 x 47 = 188 cabe entre las paredes (|z| <= 96)
+	BaseSize = 42, -- lado inicial de la parcela
 	GrowthEvery = 5, -- cada N rebirths la parcela crece
-	GrowthStep = 5, -- studs que crece el lado en cada salto (la entrada se queda fija junto al camino)
-	MaxSize = 68, -- no puede superar la celda (queda >= 4 studs entre parcelas vecinas)
+	GrowthStep = 2, -- studs que crece el lado en cada salto (la entrada se queda fija, crece hacia atrás)
+	MaxSize = 44, -- no puede superar la celda (queda >= 3 studs entre parcelas vecinas)
+	FrontX = 0, -- X del borde frontal (entrada) de todas las parcelas
+	PlazaLength = 36, -- plaza delante de las parcelas antes de que empiece la primera zona
 	PedestalSpacing = 9, -- separación máxima entre pedestales (se reduce si hay muchos)
 	TeleportCooldown = 2,
 }
 
 -- Longitud de la Base y posición X de cada tramo de zona
-Config.World.BaseLength = Config.Plot.PerSide * Config.Plot.CellSize
+Config.World.BaseLength = Config.Plot.FrontX + Config.Plot.PlazaLength
+Config.World.BaseStartX = Config.Plot.FrontX - Config.Plot.MaxSize - 10 -- pared trasera de la Base (detrás de las parcelas)
 
 -- X de inicio del tramo de la zona `index` (la Playa empieza justo donde acaba la Base)
 function Config.getZoneX0(index: number): number

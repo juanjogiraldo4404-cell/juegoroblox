@@ -138,13 +138,15 @@ local function buildBoards()
 		folder.Name = "Leaderboards"
 		folder.Parent = Workspace
 	end
-	-- Orientación: +Z local = +X del mundo (giro de +90 grados en Y). Eje local X = eje Z del mundo.
-	local facing = CFrame.Angles(0, math.rad(90), 0)
-	local boardX = -14
+	-- Orientación: +Z local = -X del mundo (giro de -90 grados en Y): miran hacia la plaza y las parcelas.
+	-- Van en el césped a los lados del camino, entre la plaza y la primera zona.
+	local facing = CFrame.Angles(0, math.rad(-90), 0)
+	local boardX = Config.World.BaseLength - 8
+	local boardZ = { -38, 38, 70, -70 }
 	for index, def in Config.Leaderboards.Boards do
 		local part = folder:FindFirstChild(def.Id)
 		if not part and not custom then
-			local z = (index - 2) * 34
+			local z = boardZ[(index - 1) % #boardZ + 1]
 			local legs = Vector3.new(1, 10, 1)
 			makePart(def.Id .. "_LegL", legs, CFrame.new(boardX, 5, z - 12), Color3.fromRGB(60, 60, 65), folder)
 			makePart(def.Id .. "_LegR", legs, CFrame.new(boardX, 5, z + 12), Color3.fromRGB(60, 60, 65), folder)

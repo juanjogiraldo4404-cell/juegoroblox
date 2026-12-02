@@ -303,6 +303,7 @@ function HUD.init()
 	Theme.corner(speedChip, UDim.new(0.5, 0))
 	Theme.gradient(speedChip, Theme.Palette.Teal[1], Theme.Palette.Teal[2])
 	Theme.stroke(speedChip, 3, Theme.STROKE_DARK, true)
+	speedChip.Visible = false -- la máquina de velocidad se eliminó: la velocidad ya no cambia
 	speedChip.Parent = chips
 	Theme.label(speedChip, "👟", UDim2.fromOffset(34, 30), UDim2.fromOffset(6, 0), 18)
 	speedLabel = Theme.label(speedChip, tostring(Config.getWalkSpeed(0)), UDim2.new(1, -44, 1, 0), UDim2.fromOffset(40, 0), 20)

@@ -120,6 +120,12 @@ function PlotUpgradePad:attach(plot, model: Instance)
 	plot.Pads[self.Def.Key] = { PlateFolder = plateFolder, MachineFolder = machineFolder }
 end
 
+-- Posición de la máquina de esta parcela (nil si aún no se construyó)
+function PlotUpgradePad:machinePosition(plot): Vector3?
+	local st = plot.Pads and plot.Pads[self.Def.Key]
+	return st and st.MachinePosition
+end
+
 function PlotUpgradePad:forget(player)
 	self.lastUse[player] = nil
 	self.onPlate[player] = nil
@@ -341,6 +347,10 @@ function PlotUpgradePad:buildMachine(plot, level: number)
 		return p
 	end
 	local focus = def.buildModel({ P = P, level = level, stage = stage, folder = folder, origin = origin })
+	-- Posición de la máquina: el servidor valida con ella el entrenamiento por repeticiones y el cliente la usa para
+	-- saber cuándo estás junto a ella (atributo en el modelo de la parcela)
+	st.MachinePosition = origin.Position
+	plot.Model:SetAttribute("Maquina" .. def.Key, origin.Position)
 
 	-- Brillo y partículas
 	local accent = stage.Color

@@ -15,6 +15,7 @@ local Sfx = {}
 local FALLBACKS = {
 	BossHit = "rbxasset://sounds/swordslash.wav",
 	Purchase = "rbxasset://sounds/electronicpingshort.wav",
+	Train = "rbxasset://sounds/swordlunge.wav",
 }
 
 function Sfx.play(key: string, volume: number?)

@@ -101,6 +101,24 @@ local function doTrain(player)
 	Events.progress(player, "Train", 1)
 end
 
+-- Una repetición en la máquina de la parcela (la valida PlotService: distancia a SU máquina y ritmo). Da
+-- Config.Training.RepStrength veces la fuerza de un clic. Devuelve la fuerza ganada.
+function TrainingService.trainRep(player): number
+	local data = DataService.get(player)
+	if not data then
+		return 0
+	end
+	local gained = Config.Training.StrengthPerClick * Config.Training.RepStrength * TrainingService.getStrengthMultiplier(player, data)
+	data.Strength += gained
+	if data.Strength > data.MaxStrength then
+		data.MaxStrength = data.Strength
+	end
+	updateLeaderstats(player, data)
+	pushStats(player, data, gained)
+	Events.progress(player, "Train", 1)
+	return gained
+end
+
 local function onSetAutoTrain(player, enabled)
 	local data = DataService.get(player)
 	if not data or type(enabled) ~= "boolean" then

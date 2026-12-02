@@ -48,6 +48,7 @@ end
 -- Remotes (el servidor los crea al requerir el módulo)
 if RunService:IsServer() then
 	Remotes.getEvent("Train")
+	Remotes.getEvent("TrainRep") -- cliente -> servidor: una repetición en la máquina de su parcela (sin argumentos)
 	Remotes.getEvent("StatsChanged")
 	Remotes.getEvent("SpeedChanged") -- servidor -> cliente: { WalkSpeed, Level } (velocidad por la máquina, para el HUD)
 	Remotes.getEvent("BoostsChanged") -- servidor -> cliente: { [boost] = segundos restantes }

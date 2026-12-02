@@ -1,5 +1,5 @@
 --!nonstrict
--- Efecto de la máquina de velocidad: Humanoid.WalkSpeed = BaseWalkSpeed + nivel x SpeedPerLevel (Config.getWalkSpeed).
+-- Velocidad de los personajes: Humanoid.WalkSpeed = velocidad base (la máquina de velocidad se eliminó).
 -- Se aplica en el servidor en cada CharacterAdded (si los datos ya están cargados), al cargar los datos, al mejorar la
 -- máquina (PlotMachines.onUpgraded) y al hacer rebirth (el nivel vuelve a 0). El cliente solo recibe la velocidad para el HUD.
 
@@ -14,9 +14,9 @@ local SpeedService = {}
 
 local speedChanged = Remotes.getEvent("SpeedChanged")
 
--- Velocidad actual del jugador según el nivel de su máquina
-function SpeedService.getWalkSpeed(data): number
-	return Config.getWalkSpeed(data.SpeedMachineLevel or 0)
+-- La máquina de velocidad se eliminó: todos corren a la velocidad base (nivel 0), aunque tuvieran niveles guardados
+function SpeedService.getWalkSpeed(_data): number
+	return Config.getWalkSpeed(0)
 end
 
 -- Aplica la velocidad al Humanoid del personaje actual (si existe) y avisa al HUD
@@ -31,7 +31,7 @@ function SpeedService.apply(player)
 	if humanoid then
 		humanoid.WalkSpeed = speed
 	end
-	speedChanged:FireClient(player, { WalkSpeed = speed, Level = data.SpeedMachineLevel or 0 })
+	speedChanged:FireClient(player, { WalkSpeed = speed, Level = 0 })
 end
 
 function SpeedService.init()

@@ -1,10 +1,11 @@
 --!nonstrict
--- Guía para jugadores nuevos (típica de los simuladores): un rayo de luz desde el personaje hasta el siguiente objetivo
--- y una flecha que rebota encima, con un texto corto. Solo para empezar; desaparece cuando ya no hace falta:
---   1. Máquina de fuerza a nivel 0 y monedas para mejorarla -> la placa de fuerza de TU parcela.
---   2. Loot en el inventario y huecos libres en la parcela -> el cartel de tu parcela ("abre el inventario").
---   3. Primer jefe (Config.DefaultZoneId) aún no derrotado -> la arena de ese jefe.
--- Si estás a menos de HIDE_DISTANCE del objetivo, solo se ve la flecha (sin rayo).
+-- Guía (tutorial) típica de los simuladores: un rayo de luz desde el personaje hasta el siguiente objetivo y una flecha
+-- que rebota encima con un texto corto. Pasos, en orden:
+--   1. Máquina de fuerza a nivel 0 y monedas para mejorarla -> la placa de TU parcela.
+--   2. Fuerza por debajo de la recomendada del siguiente jefe sin derrotar -> tu máquina ("entrena X / Y").
+--   3. Loot en el inventario y huecos libres en la parcela -> el cartel de tu parcela ("abre el inventario").
+--   4. Siguiente jefe sin derrotar -> la arena de ese jefe.
+-- Si estás a menos de HIDE_DISTANCE del objetivo, solo se ve la flecha (sin rayo). Se apaga al derrotar a todos.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -13,6 +14,7 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 
 local Guide = {}
 
@@ -21,6 +23,7 @@ local HIDE_DISTANCE = 14
 local COLOR = Color3.fromRGB(255, 225, 70)
 
 local coins = 0
+local strength = 0
 local defeated = {}
 local canPlace = false -- hay objetos en el almacén y huecos libres en la parcela
 local current = nil -- { Part, Text }
@@ -39,30 +42,59 @@ local function myPlot(): Instance?
 	return nil
 end
 
+-- Siguiente jefe sin derrotar (en orden de zonas); nil si ya los derrotaste todos
+local function nextBossZone()
+	for _, zone in Config.Zones do
+		if not defeated[zone.Id] then
+			return zone
+		end
+	end
+	return nil
+end
+
+local function machinePart(plot: Instance): BasePart?
+	local folder = plot:FindFirstChild("Maquina")
+	if not folder then
+		return nil
+	end
+	return folder:FindFirstChild("Asiento") or folder:FindFirstChildWhichIsA("BasePart")
+end
+
 local function pickTarget()
 	local plot = myPlot()
+	local zone = nextBossZone()
+	-- 1. Mejorar la máquina (nivel 0 y monedas suficientes)
 	if plot then
 		local level = plot:GetAttribute("NivelStrength")
 		if level == 0 and Config.getPlotMachineCost and coins >= Config.getPlotMachineCost(0) then
 			local folder = plot:FindFirstChild("Placa")
-			local zone = folder and folder:FindFirstChild("PlacaZona")
-			if zone then
-				return zone, "¡Pisa la placa para mejorar tu máquina!"
+			local pad = folder and folder:FindFirstChild("PlacaZona")
+			if pad then
+				return pad, "¡Pisa la placa para mejorar tu máquina!"
 			end
 		end
 	end
+	-- 2. Entrenar en la máquina hasta la fuerza que pide el siguiente jefe
+	if plot and zone and strength < zone.RecommendedStrength then
+		local part = machinePart(plot)
+		if part then
+			return part, ("💪 ¡Entrena en tu máquina! %s / %s"):format(NumberFormat.format(math.floor(strength)), NumberFormat.format(zone.RecommendedStrength))
+		end
+	end
+	-- 3. Colocar el loot del inventario
 	if plot and canPlace then
 		local sign = plot:FindFirstChild("Sign")
 		if sign then
 			return sign, "¡Abre 🎒 Inventario y coloca tu loot!"
 		end
 	end
-	if not defeated[Config.DefaultZoneId] then
+	-- 4. Ir a por el jefe
+	if zone then
 		local zones = Workspace:FindFirstChild("Zones")
-		local zone = zones and zones:FindFirstChild(Config.DefaultZoneId)
-		local spawn = zone and zone:FindFirstChild("BossSpawn")
+		local folder = zones and zones:FindFirstChild(zone.Id)
+		local spawn = folder and folder:FindFirstChild("BossSpawn")
 		if spawn then
-			return spawn, "¡Derrota a tu primer jefe!"
+			return spawn, ("⚔️ ¡Ya puedes! Derrota al jefe de %s"):format(zone.Name)
 		end
 	end
 	return nil, nil
@@ -126,7 +158,7 @@ local function refresh()
 	end
 	ensureObjects()
 	if not current or current.Part ~= part then
-		current = { Part = part, Text = text, Height = if part.Name == "BossSpawn" then 18 elseif part.Name == "Sign" then 12 else 6 }
+		current = { Part = part, Text = text, Height = if part.Name == "BossSpawn" then 18 elseif part.Name == "Sign" then 12 else 8 }
 		a1.Parent = part
 		a1.Position = Vector3.zero
 		marker.Adornee = part
@@ -140,6 +172,9 @@ function Guide.init()
 	Remotes.getEvent("StatsChanged").OnClientEvent:Connect(function(stats)
 		if type(stats) == "table" and type(stats.Coins) == "number" then
 			coins = stats.Coins
+		end
+		if type(stats) == "table" and type(stats.Strength) == "number" then
+			strength = stats.Strength
 		end
 	end)
 	Remotes.getEvent("InventoryChanged").OnClientEvent:Connect(function(payload)

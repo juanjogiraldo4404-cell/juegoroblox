@@ -1,7 +1,7 @@
 --!nonstrict
 -- Definiciones de las máquinas personales de la parcela (la lógica común está en PlotUpgradePad):
 --   Strength = banco de pesas (derecha de la entrada, placa naranja): multiplica la fuerza ganada (Config.PlotMachine).
---   Speed    = cinta de correr (izquierda de la entrada, placa cian): sube Humanoid.WalkSpeed (Config.SpeedMachine).
+-- (La máquina de velocidad se eliminó.)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -9,7 +9,6 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local PlotUpgradePad = require(script.Parent.PlotUpgradePad)
 local TrainingService = require(script.Parent.TrainingService)
-local SpeedService = require(script.Parent.SpeedService)
 
 local PlotMachines = {}
 
@@ -56,38 +55,6 @@ local function buildBench(ctx)
 	return bar
 end
 
--- Cinta de correr. Marco local: X = ancho, Z = largo (se corre hacia +Z, hacia el camino). Devuelve la consola.
-local function buildTreadmill(ctx)
-	local P, stage = ctx.P, ctx.stage
-	local accent = stage.Color
-	local glowMaterial = NEON
-
-	P("Base", BLOCK, Vector3.new(3.8, 0.4, 7.4), Vector3.new(0, 0.2, 0), DARK, SP)
-	local belt = P("Cinta", BLOCK, Vector3.new(2.8, 0.25, 6.4), Vector3.new(0, 0.52, 0), Color3.fromRGB(34, 36, 44), Enum.Material.SmoothPlastic)
-	belt.CanCollide = false -- se puede subir y pisarla sin atascarse
-	-- Rodillos en los extremos y barandillas laterales con el color de la etapa
-	for _, z in { -3.2, 3.2 } do
-		P("Rodillo", CYL, Vector3.new(2.8, 0.7, 0.7), Vector3.new(0, 0.55, z), STEEL, SP)
-	end
-	for _, side in { -1, 1 } do
-		local rail = P("Barandilla", BLOCK, Vector3.new(0.45, 0.35, 6.8), Vector3.new(side * 1.6, 0.6, 0), accent, glowMaterial)
-		rail.CanCollide = false
-	end
-	-- Marcas transversales de la cinta (solo decorativas)
-	for k = 1, 5 do
-		local mark = P("Marca", BLOCK, Vector3.new(2.4, 0.04, 0.16), Vector3.new(0, 0.66, -2.4 + (k - 1) * 1.2), accent, Enum.Material.Neon)
-		mark.CanCollide = false
-	end
-	-- Montantes y consola con pantalla inclinada
-	for _, side in { -1, 1 } do
-		P("Montante", BLOCK, Vector3.new(0.35, 3.4, 0.35), Vector3.new(side * 1.55, 2.1, 3.0), STEEL, SP)
-	end
-	local console = P("Consola", BLOCK, Vector3.new(3.2, 1.0, 0.4), Vector3.new(0, 3.9, 3.0), DARK, SP, CFrame.Angles(math.rad(-25), 0, 0))
-	local screen = P("Pantalla", BLOCK, Vector3.new(2.6, 0.7, 0.1), Vector3.new(0, 3.9, 2.78), accent, Enum.Material.Neon, CFrame.Angles(math.rad(-25), 0, 0))
-	screen.CanCollide = false
-	return console
-end
-
 -- Fuerza: banco de pesas a la derecha de la entrada
 PlotMachines.Strength = PlotUpgradePad.new({
 	Key = "Strength",
@@ -123,41 +90,6 @@ PlotMachines.Strength = PlotUpgradePad.new({
 	end,
 })
 
--- Velocidad: cinta de correr a la izquierda de la entrada
-PlotMachines.Speed = PlotUpgradePad.new({
-	Key = "Speed",
-	FolderSuffix = "Velocidad",
-	MachineName = "máquina de velocidad",
-	Settings = Config.SpeedMachine,
-	Side = -1,
-	MachineRotation = 0,
-	Accent = Color3.fromRGB(70, 220, 255),
-	PlateTitle = "Mejorar máquina de velocidad",
-	MachineTitle = "Mi máquina de velocidad",
-	effectLabel = "Velocidad",
-	getLevel = function(data)
-		return data.SpeedMachineLevel or 0
-	end,
-	setLevel = function(data, level)
-		data.SpeedMachineLevel = level
-	end,
-	cost = Config.getSpeedMachineCost,
-	stageOf = Config.getSpeedMachineStage,
-	effectNow = function(level)
-		return tostring(Config.getWalkSpeed(level))
-	end,
-	effectNext = function(level)
-		return tostring(Config.getWalkSpeed(level + 1))
-	end,
-	machineCaption = function(level, stage)
-		return ("Nv. %d %s  -  velocidad %d"):format(level, stage.Name, Config.getWalkSpeed(level))
-	end,
-	buildModel = buildTreadmill,
-	onUpgraded = function(player)
-		SpeedService.apply(player)
-	end,
-})
-
-PlotMachines.List = { PlotMachines.Strength, PlotMachines.Speed }
+PlotMachines.List = { PlotMachines.Strength }
 
 return PlotMachines
