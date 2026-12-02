@@ -1,0 +1,257 @@
+--!nonstrict
+-- Persistencia con DataStoreService (ProfileStore no disponible).
+-- Formato guardado: { Version, Data, Lock = { JobId, Time } }
+-- Session locking simple: un servidor solo escribe si no hay lock ajeno vigente.
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Shared.Config)
+
+local DataService = {}
+
+local CURRENT_VERSION = 6
+
+local function defaultBoosts()
+	local boosts = {}
+	for name in pairs(Config.Boosts) do
+		boosts[name] = 0
+	end
+	return boosts
+end
+
+local function defaultProfile()
+	return {
+		Version = CURRENT_VERSION,
+		Strength = 0,
+		Coins = 0,
+		Rebirths = 0,
+		Inventory = {}, -- { [Uid] = { Uid, ItemId, Rarity, ZoneId } }
+		PlotItems = {}, -- lista de Uid colocados (generan dinero/s)
+		TradeHistory = {}, -- últimos trades (más reciente primero): { Time, PartnerUserId, PartnerName, Gave, Received }
+		BossesDefeated = {}, -- { [zoneId] = true } jefes derrotados (requisito de rebirth)
+		Boosts = defaultBoosts(), -- { [nombre] = segundos restantes } (solo descuenta con el jugador conectado)
+		DiscoveredZones = { [Config.DefaultZoneId] = true }, -- se descubren al derrotar al jefe de la anterior
+		UnlockedMachines = { [Config.DefaultMachineId] = true },
+		CurrentMachine = Config.DefaultMachineId,
+	}
+end
+
+-- Migraciones: [versionOrigen] = función que sube los datos a versionOrigen + 1
+local migrations = {
+	-- v1 -> v2: Boosts pasa de timestamp de expiración a segundos restantes
+	[1] = function(data)
+		local boosts = defaultBoosts()
+		for name, expires in pairs(data.Boosts or {}) do
+			if type(expires) == "number" then
+				boosts[name] = math.max(0, expires - os.time())
+			end
+		end
+		data.Boosts = boosts
+	end,
+	-- v2 -> v3: zonas y máquinas
+	[2] = function(data)
+		data.UnlockedZones = { [Config.DefaultZoneId] = true }
+		data.UnlockedMachines = { [Config.DefaultMachineId] = true }
+		data.CurrentMachine = Config.DefaultMachineId
+	end,
+	-- v3 -> v4: UnlockedZones pasa a DiscoveredZones; inventario y parcela garantizados
+	[3] = function(data)
+		local discovered = data.UnlockedZones or {}
+		discovered[Config.DefaultZoneId] = true
+		data.DiscoveredZones = discovered
+		data.UnlockedZones = nil
+		data.Inventory = data.Inventory or {}
+		data.PlotItems = data.PlotItems or {}
+	end,
+	-- v4 -> v5: BossesDefeated (se deduce de las zonas descubiertas: zona i+1 descubierta => jefe i derrotado)
+	[4] = function(data)
+		local defeated = {}
+		local discovered = data.DiscoveredZones or {}
+		for index, zone in Config.Zones do
+			local nextZone = Config.Zones[index + 1]
+			if nextZone and discovered[nextZone.Id] then
+				defeated[zone.Id] = true
+			end
+		end
+		data.BossesDefeated = defeated
+		data.Rebirths = data.Rebirths or 0
+	end,
+	-- v5 -> v6: historial de intercambios
+	[5] = function(data)
+		data.TradeHistory = data.TradeHistory or {}
+	end,
+}
+
+local store = nil
+local profiles = {} -- [Player] = data
+local canSave = {} -- [Player] = bool (false si es perfil temporal)
+local loadedEvent = Instance.new("BindableEvent")
+DataService.PlayerLoaded = loadedEvent.Event -- (player, data)
+
+local function deepCopy(t)
+	local copy = {}
+	for k, v in pairs(t) do
+		copy[k] = type(v) == "table" and deepCopy(v) or v
+	end
+	return copy
+end
+
+-- Rellena campos que falten sin pisar los existentes
+local function reconcile(data, template)
+	for k, v in pairs(template) do
+		if data[k] == nil then
+			data[k] = type(v) == "table" and deepCopy(v) or v
+		end
+	end
+end
+
+local function migrate(data)
+	data.Version = data.Version or 1
+	while data.Version < CURRENT_VERSION do
+		local step = migrations[data.Version]
+		if step then
+			step(data)
+		end
+		data.Version += 1
+	end
+	reconcile(data, defaultProfile())
+	return data
+end
+
+local function keyFor(player)
+	return "Player_" .. player.UserId
+end
+
+local function lockIsForeign(lock)
+	return lock ~= nil
+		and lock.JobId ~= game.JobId
+		and os.time() - lock.Time < Config.Data.LockTimeout
+end
+
+-- Carga con reintentos y toma del lock. Devuelve data o nil.
+local function loadData(player)
+	for attempt = 1, Config.Data.LoadRetries do
+		local ok, result = pcall(function()
+			return store:UpdateAsync(keyFor(player), function(old)
+				if old and lockIsForeign(old.Lock) then
+					return nil -- otro servidor tiene la sesión: no escribimos
+				end
+				old = old or { Data = defaultProfile() }
+				old.Lock = { JobId = game.JobId, Time = os.time() }
+				return old
+			end)
+		end)
+		if ok and result then
+			return migrate(result.Data)
+		end
+		if not ok then
+			warn(("[DataService] Error cargando %s (intento %d): %s"):format(player.Name, attempt, tostring(result)))
+		else
+			warn(("[DataService] %s tiene sesión activa en otro servidor (intento %d)"):format(player.Name, attempt))
+		end
+		task.wait(2 ^ attempt * 0.5)
+	end
+	return nil
+end
+
+-- Guarda y, opcionalmente, libera el lock. Devuelve true si se guardó.
+local function saveData(player, release: boolean): boolean
+	local data = profiles[player]
+	if not data or not canSave[player] then
+		return false
+	end
+	local snapshot = deepCopy(data)
+	local ok, err = pcall(function()
+		store:UpdateAsync(keyFor(player), function(old)
+			if old and lockIsForeign(old.Lock) then
+				return nil -- perdimos el lock: no sobrescribir
+			end
+			return {
+				Version = CURRENT_VERSION,
+				Data = snapshot,
+				Lock = if release then nil else { JobId = game.JobId, Time = os.time() },
+			}
+		end)
+	end)
+	if not ok then
+		warn(("[DataService] Error guardando %s: %s"):format(player.Name, tostring(err)))
+	end
+	return ok
+end
+
+local function onPlayerAdded(player)
+	local data = loadData(player)
+	if not player.Parent then
+		return -- salió mientras cargaba
+	end
+	if data then
+		canSave[player] = true
+	elseif RunService:IsStudio() then
+		-- En Studio sin API habilitada: perfil temporal que NO se guarda
+		warn("[DataService] Usando perfil temporal (no se guardará). Activa el acceso a la API de Studio.")
+		data = defaultProfile()
+		canSave[player] = false
+	else
+		player:Kick("No se pudieron cargar tus datos. Vuelve a intentarlo.")
+		return
+	end
+	profiles[player] = data
+	loadedEvent:Fire(player, data)
+end
+
+local function onPlayerRemoving(player)
+	saveData(player, true)
+	profiles[player] = nil
+	canSave[player] = nil
+end
+
+-- Devuelve la tabla de datos viva del jugador (nil si aún no cargó)
+function DataService.get(player)
+	return profiles[player]
+end
+
+-- Guardado forzado inmediato (cede hasta terminar). Devuelve true si se guardó (false en perfil temporal o error).
+function DataService.saveNow(player): boolean
+	return saveData(player, false)
+end
+
+function DataService.init()
+	store = DataStoreService:GetDataStore(Config.Data.StoreName)
+
+	Players.PlayerAdded:Connect(onPlayerAdded)
+	Players.PlayerRemoving:Connect(onPlayerRemoving)
+	for _, player in Players:GetPlayers() do
+		task.spawn(onPlayerAdded, player)
+	end
+
+	-- Autosave
+	task.spawn(function()
+		while true do
+			task.wait(Config.Data.AutosaveInterval)
+			for player in pairs(profiles) do
+				task.spawn(saveData, player, false)
+			end
+		end
+	end)
+
+	-- Guardado al cerrar el servidor
+	game:BindToClose(function()
+		local pending = 0
+		for player in pairs(profiles) do
+			pending += 1
+			task.spawn(function()
+				saveData(player, true)
+				pending -= 1
+			end)
+		end
+		local deadline = os.clock() + 25
+		while pending > 0 and os.clock() < deadline do
+			task.wait()
+		end
+	end)
+end
+
+return DataService

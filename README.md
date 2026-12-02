@@ -1,0 +1,116 @@
+# Ascenso Titán
+
+Simulador de entrenamiento para Roblox escrito en Luau con estructura [Rojo](https://rojo.space). Este repositorio contiene las **Fases 1 a 5**.
+
+## Estructura
+
+```
+default.project.json
+src/
+  shared/   -> ReplicatedStorage/Shared (Config, NumberFormat, Remotes)
+  server/   -> ServerScriptService/Server (Main.server.lua, Services/)
+  client/   -> StarterPlayer/StarterPlayerScripts/Client (Main.client.lua, UI/)
+assets/
+  sounds/   -> mp3 para subir a Roblox (no se sincronizan con Rojo)
+```
+
+## Instalación de Rojo
+
+1. Instala el plugin de Rojo en Roblox Studio (Toolbox o https://rojo.space/docs/installation/).
+2. Instala la CLI, por ejemplo con [Aftman](https://github.com/LPGhatguy/aftman) o [Rokit](https://github.com/rojo-rbx/rokit):
+   ```
+   rokit add rojo-rbx/rojo
+   ```
+   o con Cargo: `cargo install rojo`.
+
+## Uso
+
+```
+cd ascenso-titan
+rojo serve
+```
+
+Abre un lugar vacío en Studio, pulsa **Rojo > Connect** en el plugin (puerto 34872 por defecto) y los scripts se sincronizarán.
+
+## Activar la API de DataStore en Studio
+
+1. Publica el lugar (File > Publish to Roblox).
+2. Game Settings > Security > activa **Enable Studio Access to API Services**.
+
+Sin esto, en Studio el juego usa un perfil temporal que no se guarda.
+
+## Fase 1 (implementada)
+
+- Entrenar con botón o clic/tap en pantalla; servidor autoritativo con rate limit (0.15 s).
+- Fuerza y Monedas con leaderstats, HUD formateado (1K, 1M, 1B...) y números flotantes.
+- Datos con DataStore: reintentos, autosave 60 s, guardado al salir/cerrar, session lock con `UpdateAsync` y migración por versión.
+- Config preparada para rarezas, boosts y rebirth.
+
+## Fase 2 (implementada; ver cambios de diseño en la Fase 3)
+
+- **Zonas** (Config.Zones): Playa, Selva (1K), Volcán (50K), Glaciar (1M), Cielo (50M) y Espacio (1B + 1 rebirth), alineadas en el eje X. `ZoneService` genera el mapa si no existe `Workspace.Zones` (cartel, barrera de neón, máquinas con ProximityPrompt).
+- **Acceso validado en servidor:** al tocar una zona sin cumplir el requisito se devuelve al jugador a la zona anterior con aviso; al cumplirlo por primera vez se desbloquea y se notifica.
+- **Máquinas:** multiplican la fuerza por entrenamiento; compra (monedas + fuerza) y uso validados en servidor, con comprobación de distancia.
+- **Teletransporte** a zonas desbloqueadas desde el botón "Zonas" del HUD; notificaciones tipo toast.
+- **Boosts que se pausan al salir:** `data.Boosts[nombre]` guarda segundos restantes; `BoostService` descuenta solo con el jugador conectado. El HUD muestra el contador mm:ss.
+- Datos en versión 3 (migraciones: boosts a segundos restantes, zonas/máquinas).
+
+## Fase 3 (implementada) - Jefes, botín y cinemáticas
+
+Cambios de diseño respecto a la Fase 2:
+- **Zonas libres:** no hay muros ni validación por `Touched`. Se puede caminar por todo el mapa; el reto es que cada jefe es mucho más fuerte. Una zona se **descubre** al derrotar al jefe de la anterior (Playa siempre) y el panel Zonas permite teletransportarse solo a zonas descubiertas. `RecommendedStrength` es solo informativa.
+- **Entrenar da solo Fuerza.** Las monedas salen únicamente de los objetos colocados en la parcela.
+- **3 máquinas por zona**, compradas con monedas (se valida dinero y distancia; ya no hay fuerza mínima). Playa_1 es gratis.
+
+Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItems`; se coloca solo si hay hueco, si no va al almacén) -> los objetos colocados generan el dinero/s** (`IncomeService`, cada segundo y solo con el jugador conectado).
+
+- **Jefes** (`BossService`, `Config.Bosses`): Cangrejo Rey, Gorila Ancestral, Golem de Lava, Yeti Eterno, Fénix Tormenta y Titán Estelar, con vida 1K, 8K, 64K, 512K, 4M y 32M (x8 por zona), daño creciente a jugadores cercanos y reaparición a los 60 s (todos). Modelo generado por código con cartel de nombre y barra de vida. Un mapa propio puede indicar la posición con una BasePart `BossSpawn` en la carpeta de zona.
+- **Ataque:** botón ATACAR (o tecla F, mantener pulsado) cerca del jefe. El servidor valida distancia y cooldown; daño = Fuerza x 0.1 (mínimo 1) (`Config.BossCombat`).
+- **Botín:** al morir el jefe, una tirada por jugador que hizo >= 10% del daño (si nadie llega, el que más). Rarezas 60/25/10/4/0.9/0.1 %; con `LuckX2` se duplican Épico, Legendario, Mítico y Secreto y la diferencia se resta de Común. Dinero/s del objeto = `MoneyBase` de la zona x multiplicador de rareza (1/5/25/150/1000/10000). Cada jefe tiene 2-3 objetos temáticos por rareza. Solo el **Secreto** se anuncia a todo el servidor (el Mítico mantiene su cinemática, pero no anuncia).
+- **Parcela (provisional):** `Config.Plot.BaseSlots = 6` objetos colocados. Panel "Inventario" con Colocados / Almacén, botones Colocar/Quitar, dinero/s total y colores por rareza. El HUD muestra el dinero/s.
+- **Cinemáticas** (`src/client/Cinematics.lua`, Remote `LootCinematic`): Común y Raro **no tienen cinemática**, solo un aviso (toast) con el color de rareza. Épico (3 s: pantalla oscura, cámara que se acerca, partículas moradas, texto con escala), Legendario (4.5 s: órbita, rayos dorados, temblor, letras doradas), Mítico (6 s: cámara lenta simulada, aura roja/rosa, la pantalla se rompe en fragmentos) y Secreto (8 s: todo lo anterior + arcoíris, cuatro planos de cámara, desenfoque y anuncio global). Usan TweenService y efectos de Lighting que se limpian siempre, desactivan los controles y se encolan.
+- **Sonidos:** ver la sección "Sonidos" más abajo.
+- **Datos en versión 4:** `UnlockedZones` pasa a `DiscoveredZones`; inventario (`{[Uid] = {Uid, ItemId, Rarity, ZoneId}}`) y `PlotItems`.
+
+### Notas de economía
+
+- Dinero/s de un objeto = `MoneyBase` (1, 10, 100, 1K, 10K, 100K por zona) x rareza.
+- Precio de máquinas = `MoneyBase` x 1000 / 3000 / 9000 (Playa: gratis, 1K, 3K). Con un objeto Común/Raro/Épico por muerte de jefe (cada 1-3 min), en unos 10-15 minutos en la zona se compran 2-3 máquinas con el dinero de esa zona (la suerte con Legendario/Mítico lo acelera mucho; los objetos de zonas anteriores siguen sumando).
+- Los multiplicadores de máquina suben x2 por máquina (1 a 131072), igual que la vida de los jefes sube x8 por zona.
+
+## Fase 4 (implementada) - Parcela visual y Rebirth
+
+- **Parcelas** (`PlotService`): 8 parcelas en una zona "Base" pegada a la Playa (junto al spawn), generadas por código si no existe `Workspace.Plots`. Se asigna una libre al entrar (con cartel "Parcela de <nombre>") y se libera al salir (el servidor admite 8 jugadores; con más, los extra no tienen parcela). Un mapa propio puede usar `Workspace.Plots/<modelo>` con una BasePart `Floor` (frente = +Z local).
+- **Pedestales** = espacios (6 + 2 por rebirth). Cada objeto colocado aparece sobre su pedestal como un modelo simple (forma, material y color por rareza en `Config.PlotVisuals`), con cartel de nombre y "$X/s"; Épico o superior añade partículas y PointLight. Colocar/quitar en el Inventario actualiza los pedestales; cada objeto conserva su pedestal mientras siga colocado.
+- **Crecimiento:** cada 5 rebirths el lado de la parcela crece 5 studs (máximo 48, el tamaño de la celda).
+- **Mi parcela:** botón en el panel Zonas que teletransporta a tu parcela.
+- **Vender:** en el Almacén, botón "Vender $X" (dinero/s x 60) con confirmación. Solo objetos no colocados; validado en servidor.
+- **Rebirth** (`RebirthService`, panel "Rebirth"): el rebirth n requiere monedas >= 10K x 2.5^n, fuerza >= 2.5K x 4^n y haber derrotado al jefe de la zona de índice min(n+1, 6) (`data.BossesDefeated`). Reinicia Fuerza, Monedas y máquinas (vuelve a Playa_1); mantiene objetos, inventario, zonas descubiertas y mascotas; suma +1 Rebirths (multiplicador de fuerza permanente 1 + 0.5 x n) y +2 espacios. Todo se valida en el servidor; el cliente muestra los requisitos con check/cruz, la recompensa y una confirmación, y reproduce una cinemática corta con el sonido Rebirth.
+- `leaderstats` incluye Rebirths. Datos en **versión 5** (migración: `BossesDefeated` se deduce de las zonas descubiertas).
+
+## Fase 5 (implementada) - Intercambios
+
+- **Requisito:** ambos jugadores con `Rebirths >= Config.Trade.MinRebirths` (1). El botón "Intercambiar" del HUD aparece bloqueado (con candado y el motivo al pulsarlo) y en la lista cada jugador muestra por qué no se le puede solicitar; el servidor rechaza igualmente.
+- **Solicitudes** (`TradeService`, remote `TradeRequest`): desde la lista de jugadores del panel. Caducan a los 30 s, cooldown de 5 s por jugador y máximo 6 solicitudes por minuto. El receptor ve un aviso con Aceptar/Rechazar.
+- **Ventana:** cada uno añade/quita objetos de SU inventario (máx. 8 por lado; solo objetos, sin monedas). Dos columnas (tu oferta / su oferta) con color de rareza, dinero/s y total, y tu inventario para añadir.
+- **Aceptar -> cuenta atrás de 5 s -> Confirmar:** cuando ambos aceptan empieza la cuenta; cualquier cambio de oferta (o quitar la aceptación) cancela aceptaciones y cuenta. Después ambos deben pulsar Confirmar.
+- **Ejecución atómica:** revalida conexión, rebirths y que cada Uid siga en su inventario sin duplicados; quita de la parcela lo que estuviera colocado, mueve los objetos conservando el Uid, recoloca automáticamente si hay hueco, guarda ambos perfiles al instante (`DataService.saveNow`) y registra el trade en el DataStore `TradeLog` (si falla, `print` con el JSON). Parcela, ingresos e inventario se actualizan solos.
+- **Bloqueo:** mientras un jugador está en un intercambio no puede vender ni hacer rebirth (`TradeLock`). Se cancela si alguien sale, muere o pulsa Cancelar.
+- **Historial:** últimos 20 trades en `data.TradeHistory` (pestaña Historial). Datos en **versión 6**.
+
+## Sonidos
+
+`Config.Sounds` tiene una clave por sonido y todos los ids están en `0`: con id 0 el juego no reproduce nada. Claves: `LootEpic`, `LootLegendary`, `LootMythic`, `LootSecret`, `SecretAnnouncement`, `BossHit`, `BossDefeated`, `Train`, `Purchase`, `Rebirth`.
+
+Cómo activar un sonido:
+
+1. Coloca el mp3 en `assets/sounds/` (nombres sugeridos en los comentarios de `Config.Sounds`, p.ej. `loot_epic.mp3`).
+2. Súbelo en Creator Hub > Assets > Audio (o Studio > Asset Manager > Audio > Import). Espera a que sea aprobado.
+3. Copia el Asset ID numérico y pégalo en la clave correspondiente de `Config.Sounds`.
+
+## Roadmap
+
+- **Fase 3 (hecha):** jefes, botín por rareza, ingresos por objetos colocados, inventario y cinemáticas (desde Épico).
+- **Fase 4 (hecha):** parcela visual, venta de objetos y rebirth (+2 espacios por rebirth).
+- **Fase 5 (hecha):** intercambios entre jugadores (requiere rebirth >= 1).
+- **Fase 6:** tienda de pociones x2 Fuerza y x2 Suerte (15/30/60 min; el tiempo se pausa al salir) y pases.
