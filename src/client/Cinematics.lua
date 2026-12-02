@@ -672,7 +672,7 @@ end
 local function showToast(item)
 	local def = Config.ItemById[item.ItemId]
 	local rarity = Config.Rarities[item.Rarity]
-	local where = if item.Placed then "colocado en tu parcela" else "enviado al almacén"
+	local where = if item.Placed then "colocado en tu parcela" else "guardado en tu inventario"
 	Toast.show(("%s: %s (%s)"):format(rarity.DisplayName, def.Name, where), "Info", rarity.Color)
 end
 

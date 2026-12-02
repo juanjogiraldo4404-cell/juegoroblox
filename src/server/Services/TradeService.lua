@@ -402,17 +402,8 @@ local function validateAndMove(session): (boolean, string?)
 	end
 	for _, entry in offers do
 		local receiver, receiverData = otherOf(session, entry[1]), entry[1] == a and dataB or dataA
-		-- Primero los más rentables para que ocupen los huecos libres
-		table.sort(moved[receiver], function(x, y)
-			local dx, dy = Config.ItemById[x.ItemId], Config.ItemById[y.ItemId]
-			return (dx and dx.Income or 0) > (dy and dy.Income or 0)
-		end)
-		local slots = IncomeService.getSlots(receiver, receiverData)
 		for _, item in moved[receiver] do
-			receiverData.Inventory[item.Uid] = item -- conserva el Uid
-			if #receiverData.PlotItems < slots then
-				table.insert(receiverData.PlotItems, item.Uid)
-			end
+			receiverData.Inventory[item.Uid] = item -- conserva el Uid; va al inventario (el jugador decide qué colocar)
 		end
 	end
 

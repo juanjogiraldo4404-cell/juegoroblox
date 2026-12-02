@@ -48,7 +48,7 @@ local function addHeader(text: string, order: number)
 	label.Parent = list
 end
 
-local function addRow(item, placed: boolean, order: number)
+local function addRow(item, placed: boolean, order: number, count: number?)
 	local def = Config.ItemById[item.ItemId]
 	local rarity = Config.Rarities[item.Rarity]
 
@@ -74,7 +74,7 @@ local function addRow(item, placed: boolean, order: number)
 	name.TextXAlignment = Enum.TextXAlignment.Left
 	name.Font = Enum.Font.GothamBold
 	name.TextSize = 18
-	name.Text = def.Name
+	name.Text = if count and count > 1 then ("%s  x%d"):format(def.Name, count) else def.Name
 	name.Parent = row
 	Theme.rarityText(name, rarity.UiColor)
 
@@ -106,7 +106,8 @@ local function addRow(item, placed: boolean, order: number)
 
 	-- Vender (solo objetos del almacén): dinero/s x Config.SellSeconds, con confirmación
 	if not placed then
-		local price = def.Income * Config.SellSeconds
+		local n = count or 1
+		local price = def.Income * Config.SellSeconds * n
 		local sell = Instance.new("TextButton")
 		sell.AnchorPoint = Vector2.new(1, 0.5)
 		sell.Position = UDim2.new(1, -100, 0.5, 0)
@@ -119,8 +120,9 @@ local function addRow(item, placed: boolean, order: number)
 		sell.Parent = row
 		Instance.new("UICorner").Parent = sell
 		sell.Activated:Connect(function()
-			Confirm.ask(("¿Vender %s por $%s?"):format(def.Name, NumberFormat.format(price)), function()
-				Remotes.getEvent("InventoryAction"):FireServer("Sell", item.Uid)
+			local what = if n > 1 then ("%d x %s"):format(n, def.Name) else def.Name
+			Confirm.ask(("¿Vender %s por $%s?"):format(what, NumberFormat.format(price)), function()
+				Remotes.getEvent("InventoryAction"):FireServer(if n > 1 then "SellGroup" else "Sell", item.Uid)
 			end)
 		end)
 	end
@@ -147,15 +149,43 @@ local function rebuild()
 	local placedItems = sortedItems(state.PlotItems)
 	local storedItems = sortedItems(stored)
 
+	-- Almacén agrupado: objetos iguales (mismo objeto y rareza) en una sola fila "xN" -> pocas filas aunque haya 300
+	local groups, order = {}, {}
+	for _, item in storedItems do
+		local key = item.ItemId .. "|" .. item.Rarity
+		local group = groups[key]
+		if not group then
+			group = { Item = item, Count = 0 }
+			groups[key] = group
+			table.insert(order, group)
+		end
+		group.Count += 1
+	end
+
 	incomeText.Text = ("Dinero/s total: %s"):format(NumberFormat.format(state.IncomePerSecond))
 	addHeader(("Colocados (%d/%d)"):format(#placedItems, state.Slots), 0)
 	for i, item in placedItems do
 		addRow(item, true, i)
 	end
-	addHeader(("Almacén (%d)"):format(#storedItems), 1000)
-	for i, item in storedItems do
-		addRow(item, false, 1000 + i)
+	addHeader(("Almacén (%d/%d)"):format(#storedItems + #placedItems, Config.Plot.MaxInventory or 300), 1000)
+	for i, group in order do
+		addRow(group.Item, false, 1000 + i, group.Count)
 	end
+end
+
+-- Varias actualizaciones seguidas (p. ej. vender o colocar rápido) se juntan en una sola reconstrucción por frame
+local rebuildQueued = false
+local function queueRebuild()
+	if rebuildQueued then
+		return
+	end
+	rebuildQueued = true
+	task.defer(function()
+		rebuildQueued = false
+		if panel.Visible then
+			rebuild()
+		end
+	end)
 end
 
 local function onChanged(payload)
@@ -166,9 +196,7 @@ local function onChanged(payload)
 	if onIncome then
 		onIncome(state.IncomePerSecond)
 	end
-	if panel.Visible then
-		rebuild()
-	end
+	queueRebuild()
 end
 
 -- onIncomeChanged(incomePerSecond) permite al HUD mostrar el dinero/s
@@ -195,6 +223,27 @@ function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	incomeText.Font = Enum.Font.GothamBold
 	incomeText.TextSize = 16
 	incomeText.Parent = panel
+
+	-- Botón "Colocar mejores": llena la parcela con los objetos que más dinero dan (el servidor decide)
+	local best = Instance.new("TextButton")
+	best.AnchorPoint = Vector2.new(1, 0)
+	best.Position = UDim2.new(1, -12, 0, 46)
+	best.Size = UDim2.fromOffset(150, 30)
+	best.BackgroundColor3 = Color3.fromRGB(50, 170, 90)
+	best.TextColor3 = Color3.new(1, 1, 1)
+	best.Font = Enum.Font.FredokaOne
+	best.TextSize = 16
+	best.Text = "⭐ Colocar mejores"
+	best.Parent = panel
+	Instance.new("UICorner").Parent = best
+	local bestStroke = Instance.new("UIStroke")
+	bestStroke.Thickness = 2
+	bestStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	bestStroke.Parent = best
+	best.Activated:Connect(function()
+		Remotes.getEvent("InventoryAction"):FireServer("PlaceBest", "")
+	end)
+	incomeText.Size = UDim2.new(1, -180, 0, 22)
 
 	list = Instance.new("ScrollingFrame")
 	list.Position = UDim2.fromOffset(12, 82)

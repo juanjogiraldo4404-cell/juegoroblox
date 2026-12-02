@@ -70,6 +70,8 @@ local function step()
 	end
 	local camPos = camera.CFrame.Position
 	local now = os.clock()
+	-- Se acumulan todas las piezas y se mueven de una vez con BulkMoveTo (mucho más barato que CFrame pieza a pieza)
+	local moveParts, moveCFrames, n = {}, {}, 0
 	for model, entry in tracked do
 		if model.Parent and model:GetAttribute("Alive") ~= false and (entry.BodyBase.Position - camPos).Magnitude < ANIMATE_DISTANCE then
 			local t = now + entry.Phase
@@ -102,10 +104,15 @@ local function step()
 					else
 						cf = info.Base + lift
 					end
-					part.CFrame = cf
+					n += 1
+					moveParts[n] = part
+					moveCFrames[n] = cf
 				end
 			end
 		end
+	end
+	if n > 0 then
+		Workspace:BulkMoveTo(moveParts, moveCFrames, Enum.BulkMoveMode.FireCFrameChanged)
 	end
 end
 

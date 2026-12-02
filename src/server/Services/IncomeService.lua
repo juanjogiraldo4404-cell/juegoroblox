@@ -1,6 +1,6 @@
 --!nonstrict
 -- Parcela e ingresos: los objetos de data.PlotItems (lista de Uid) generan monedas/s mientras
--- el jugador está conectado. Un objeto nuevo se coloca solo si hay hueco; si no, queda en el almacén.
+-- el jugador está conectado. El loot nuevo va al inventario; el jugador lo coloca desde el panel.
 -- data.Inventory = { [Uid] = { Uid, ItemId, Rarity, ZoneId } }
 
 local Players = game:GetService("Players")
@@ -183,34 +183,17 @@ function IncomeService.enforceInventoryCap(player, data, keepUid: string?)
 	end
 end
 
--- Añade un objeto al inventario y lo coloca automáticamente si hay hueco. Devuelve true si quedó colocado.
+-- Añade un objeto al inventario (no se coloca solo). Devuelve false (nunca queda colocado).
 function IncomeService.addItem(player, item): boolean
 	local data = DataService.get(player)
 	if not data then
 		return false
 	end
+	-- El loot va SIEMPRE al inventario: el jugador decide qué colocar en su parcela (panel de inventario)
 	data.Inventory[item.Uid] = item
 	IncomeService.enforceInventoryCap(player, data, item.Uid)
-	local placed = IncomeService.place(player, item.Uid) -- place() ya avisa al cliente si lo coloca
-	if placed then
-		return true
-	end
-	if #data.PlotItems > 0 then
-		-- Parcela llena: si el nuevo da más dinero que el peor colocado, se cambian solos (el peor vuelve al inventario)
-		local worstIndex, worstIncome = nil, math.huge
-		for index, uid in data.PlotItems do
-			local income = itemIncome(data.Inventory[uid])
-			if income < worstIncome then
-				worstIndex, worstIncome = index, income
-			end
-		end
-		if worstIndex and itemIncome(item) > worstIncome then
-			data.PlotItems[worstIndex] = item.Uid -- mismo hueco: el nuevo ocupa el pedestal del que sale
-			placed = true
-		end
-	end
 	IncomeService.push(player)
-	return placed
+	return false
 end
 
 -- Limpia datos corruptos: Uid colocados inexistentes/duplicados o por encima de los espacios.
@@ -247,6 +230,77 @@ function IncomeService.sell(player, uid: string): boolean
 	return true
 end
 
+-- Llena la parcela con los objetos que más dinero dan: si un objeto del almacén da más que el peor colocado, se
+-- intercambian. Una sola notificación al cliente al final. Devuelve cuántos objetos nuevos se colocaron.
+function IncomeService.placeBest(player): number
+	local data = DataService.get(player)
+	if not data then
+		return 0
+	end
+	local slots = IncomeService.getSlots(player, data)
+	local all = {}
+	for uid, item in data.Inventory do
+		table.insert(all, { Uid = uid, Income = itemIncome(item) })
+	end
+	table.sort(all, function(a, b)
+		if a.Income ~= b.Income then
+			return a.Income > b.Income
+		end
+		return a.Uid < b.Uid
+	end)
+	local best = {}
+	for i = 1, math.min(slots, #all) do
+		best[all[i].Uid] = true
+	end
+	-- Mantiene en su pedestal los que siguen entre los mejores; los huecos se rellenan con los nuevos
+	local kept, newPlot = {}, {}
+	for _, uid in data.PlotItems do
+		if best[uid] then
+			kept[uid] = true
+			table.insert(newPlot, uid)
+		end
+	end
+	local added = 0
+	for i = 1, math.min(slots, #all) do
+		local uid = all[i].Uid
+		if not kept[uid] then
+			table.insert(newPlot, uid)
+			added += 1
+		end
+	end
+	data.PlotItems = newPlot
+	IncomeService.push(player)
+	return added
+end
+
+-- Vende TODOS los objetos del almacén iguales a `uid` (mismo objeto y rareza). Un solo aviso y una sola actualización.
+function IncomeService.sellGroup(player, uid: string): number
+	local data = DataService.get(player)
+	local ref = data and data.Inventory[uid]
+	if not ref or TradeLock.isLocked(player) then
+		return 0
+	end
+	local count, price = 0, 0
+	for otherUid, item in data.Inventory do
+		if item.ItemId == ref.ItemId and item.Rarity == ref.Rarity and not indexInPlot(data, otherUid) then
+			price += itemIncome(item) * Config.SellSeconds
+			data.Inventory[otherUid] = nil
+			count += 1
+		end
+	end
+	if count > 0 then
+		data.Coins += price
+		local def = Config.ItemById[ref.ItemId]
+		notifyRemote:FireClient(player, {
+			Text = ("Vendidos %d x %s por %s monedas"):format(count, def and def.Name or "objeto", NumberFormat.format(price)),
+			Kind = "Success",
+		})
+		TrainingService.syncStats(player)
+		IncomeService.push(player)
+	end
+	return count
+end
+
 local function onAction(player, action, uid)
 	if type(action) ~= "string" or type(uid) ~= "string" then
 		return
@@ -257,7 +311,20 @@ local function onAction(player, action, uid)
 	end
 	lastAction[player] = now
 
-	if action == "Place" then
+	if action == "PlaceBest" then
+		if TradeLock.isLocked(player) then
+			notifyRemote:FireClient(player, { Text = "No puedes cambiar la parcela durante un intercambio", Kind = "Error" })
+			return
+		end
+		local added = IncomeService.placeBest(player)
+		if added > 0 then
+			Events.progress(player, "Place", added)
+		end
+		notifyRemote:FireClient(player, {
+			Text = if added > 0 then ("Colocados %d objetos de los mejores"):format(added) else "Tu parcela ya tiene los mejores objetos",
+			Kind = if added > 0 then "Success" else "Info",
+		})
+	elseif action == "Place" then
 		if IncomeService.place(player, uid) then
 			Events.progress(player, "Place", 1)
 		else
@@ -268,6 +335,12 @@ local function onAction(player, action, uid)
 		end
 	elseif action == "Remove" then
 		IncomeService.unplace(player, uid)
+	elseif action == "SellGroup" then
+		if TradeLock.isLocked(player) then
+			notifyRemote:FireClient(player, { Text = "No puedes vender durante un intercambio", Kind = "Error" })
+		elseif IncomeService.sellGroup(player, uid) == 0 then
+			notifyRemote:FireClient(player, { Text = "Solo puedes vender objetos del almacén", Kind = "Error" })
+		end
 	elseif action == "Sell" then
 		if TradeLock.isLocked(player) then
 			notifyRemote:FireClient(player, { Text = "No puedes vender durante un intercambio", Kind = "Error" })

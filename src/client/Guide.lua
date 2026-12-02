@@ -2,7 +2,8 @@
 -- Guía para jugadores nuevos (típica de los simuladores): un rayo de luz desde el personaje hasta el siguiente objetivo
 -- y una flecha que rebota encima, con un texto corto. Solo para empezar; desaparece cuando ya no hace falta:
 --   1. Máquina de fuerza a nivel 0 y monedas para mejorarla -> la placa de fuerza de TU parcela.
---   2. Primer jefe (Config.DefaultZoneId) aún no derrotado -> la arena de ese jefe.
+--   2. Loot en el inventario y huecos libres en la parcela -> el cartel de tu parcela ("abre el inventario").
+--   3. Primer jefe (Config.DefaultZoneId) aún no derrotado -> la arena de ese jefe.
 -- Si estás a menos de HIDE_DISTANCE del objetivo, solo se ve la flecha (sin rayo).
 
 local Players = game:GetService("Players")
@@ -21,6 +22,7 @@ local COLOR = Color3.fromRGB(255, 225, 70)
 
 local coins = 0
 local defeated = {}
+local canPlace = false -- hay objetos en el almacén y huecos libres en la parcela
 local current = nil -- { Part, Text }
 local beam, a0, a1, marker, markerLabel = nil, nil, nil, nil, nil
 
@@ -47,6 +49,12 @@ local function pickTarget()
 			if zone then
 				return zone, "¡Pisa la placa para mejorar tu máquina!"
 			end
+		end
+	end
+	if plot and canPlace then
+		local sign = plot:FindFirstChild("Sign")
+		if sign then
+			return sign, "¡Abre 🎒 Inventario y coloca tu loot!"
 		end
 	end
 	if not defeated[Config.DefaultZoneId] then
@@ -118,7 +126,7 @@ local function refresh()
 	end
 	ensureObjects()
 	if not current or current.Part ~= part then
-		current = { Part = part, Text = text, Height = if part.Name == "BossSpawn" then 18 else 6 }
+		current = { Part = part, Text = text, Height = if part.Name == "BossSpawn" then 18 elseif part.Name == "Sign" then 12 else 6 }
 		a1.Parent = part
 		a1.Position = Vector3.zero
 		marker.Adornee = part
@@ -133,6 +141,17 @@ function Guide.init()
 		if type(stats) == "table" and type(stats.Coins) == "number" then
 			coins = stats.Coins
 		end
+	end)
+	Remotes.getEvent("InventoryChanged").OnClientEvent:Connect(function(payload)
+		if type(payload) ~= "table" or type(payload.Inventory) ~= "table" or type(payload.PlotItems) ~= "table" then
+			return
+		end
+		local total = 0
+		for _ in payload.Inventory do
+			total += 1
+		end
+		local placed = #payload.PlotItems
+		canPlace = total > placed and placed < (payload.Slots or 0)
 	end)
 	Remotes.getEvent("RebirthStateChanged").OnClientEvent:Connect(function(state)
 		if type(state) == "table" and type(state.BossesDefeated) == "table" then
