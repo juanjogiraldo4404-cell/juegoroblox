@@ -86,7 +86,7 @@ local function onRebirth(player)
 
 	data.Rebirths += 1
 	data.Strength = 0
-	data.Coins = 0
+	data.Coins = Config.World.StartingCoins -- para poder volver a mejorar las máquinas (que se reinician)
 	data.PlotMachineLevel = 0 -- las máquinas personales también se reinician (IncomeService.push repinta la parcela)
 	data.SpeedMachineLevel = 0
 

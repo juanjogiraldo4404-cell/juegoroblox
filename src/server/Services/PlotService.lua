@@ -234,6 +234,9 @@ local function setOwnerVisuals(plot)
 		pair[2].Text = bottom
 	end
 	plot.NameLabel.Text = if owner then owner.DisplayName else "Parcela libre"
+	if plot.IncomeLabel and not owner then
+		plot.IncomeLabel.Text = ""
+	end
 end
 
 -- Posiciones locales (x, z) de los pedestales: cuadrícula centrada, separación adaptada al espacio
@@ -362,6 +365,10 @@ local function refresh(player)
 		return
 	end
 
+	if plot.IncomeLabel then
+		plot.IncomeLabel.Text = ("💰 $%s/s"):format(NumberFormat.format(IncomeService.getIncomePerSecond(player, data)))
+	end
+
 	-- Crecimiento
 	local level = levelFor(data.Rebirths)
 	setSize(plot, level)
@@ -473,7 +480,11 @@ local function registerPlot(model: Instance, generated: boolean)
 		end
 		table.insert(boardLabels, pair)
 	end
-	local nameLabel = makeBillboard(sign, Vector3.new(0, 4.2, 0), 380, 70, 260, 1)[1]
+	-- Nombre del dueño y, debajo, el dinero por segundo de la parcela (se ve de lejos, como en los simuladores)
+	local signLabels = makeBillboard(sign, Vector3.new(0, 5.4, 0), 380, 120, 260, 2)
+	local nameLabel, incomeLabel = signLabels[1], signLabels[2]
+	incomeLabel.TextColor3 = Color3.fromRGB(255, 220, 70)
+	incomeLabel.Text = ""
 
 	-- Suelo de césped natural (parcelas generadas); los mapas propios conservan su material
 	local baseColor = nil
@@ -514,7 +525,7 @@ local function registerPlot(model: Instance, generated: boolean)
 
 	local plot = {
 		Model = model, Floor = floor, Content = content, Anchor = anchor, Spawn = spawn, Sign = sign, SignPosts = signPosts, BoardLabels = boardLabels,
-		NameLabel = nameLabel, Borders = borders, Posts = posts, Fence = fence, GateCaps = {},
+		NameLabel = nameLabel, IncomeLabel = incomeLabel, Borders = borders, Posts = posts, Fence = fence, GateCaps = {},
 		BaseSize = Vector3.new(floor.Size.X, 0, floor.Size.Z), Generated = generated,
 		Owner = nil, SlotOf = {}, Level = 0, BaseColor = baseColor,
 	}
@@ -527,7 +538,7 @@ local function registerPlot(model: Instance, generated: boolean)
 	setOwnerVisuals(plot)
 	table.insert(plots, plot)
 	-- Las máquinas y placas se construyen YA, para todas las parcelas, con o sin dueño (nivel 0). Antes solo se creaban en
-	-- refresh(), es decir, tras cargar los datos de un dueño (en Studio sin API: ~31 s de reintentos) y se borraban al liberar.
+	-- refresh(), es decir, tras cargar los datos de un dueño y se borraban al liberar.
 	updateMachines(plot, nil)
 end
 

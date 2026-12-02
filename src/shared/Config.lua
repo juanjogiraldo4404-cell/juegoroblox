@@ -80,6 +80,7 @@ Config.World = {
 	TeleportCooldown = 1, -- segundos mínimos entre teletransportes pedidos por el cliente
 	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
 	WallColor = Color3.fromRGB(96, 196, 104), -- color único de la pared que rodea el mapa (cámbialo a tu gusto)
+	StartingCoins = 200, -- monedas al empezar y tras cada rebirth (alcanzan para la primera mejora de cada máquina)
 	WallHeight = 70, -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
 }
 

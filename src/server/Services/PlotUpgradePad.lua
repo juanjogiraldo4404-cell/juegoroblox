@@ -103,6 +103,7 @@ function PlotUpgradePad.new(def)
 	local self = setmetatable({}, PlotUpgradePad)
 	self.Def = def
 	self.lastUse = {} -- [Player] = os.clock() del último uso de la placa
+	self.onPlate = {} -- [Player] = true mientras sigue encima de la placa (una compra por pisada)
 	return self
 end
 
@@ -121,6 +122,7 @@ end
 
 function PlotUpgradePad:forget(player)
 	self.lastUse[player] = nil
+	self.onPlate[player] = nil
 end
 
 local function stateOf(self, plot)
@@ -231,6 +233,27 @@ function PlotUpgradePad:onTouched(plot, hit: BasePart)
 	if not player then
 		return
 	end
+	-- Una compra por pisada: mientras el jugador siga encima de la placa no vuelve a comprar (hay que bajarse y volver a
+	-- pisarla). Se vigila la posición porque Touched no se dispara de forma fiable estando quieto ni al salir.
+	if self.onPlate[player] then
+		return
+	end
+	local trigger = stateOf(self, plot).PlateTrigger
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if trigger and root then
+		self.onPlate[player] = true
+		task.spawn(function()
+			local radius = trigger.Size.X / 2 + 2.5
+			while self.onPlate[player] and player.Parent and root.Parent and trigger.Parent do
+				local offset = root.Position - trigger.Position
+				if Vector3.new(offset.X, 0, offset.Z).Magnitude > radius or math.abs(offset.Y) > 8 then
+					break
+				end
+				task.wait(0.15)
+			end
+			self.onPlate[player] = nil
+		end)
+	end
 	local now = os.clock()
 	if self.lastUse[player] and now - self.lastUse[player] < self.Def.Settings.PlateCooldown then
 		return
@@ -292,6 +315,7 @@ function PlotUpgradePad:buildPlate(plot)
 	end)
 
 	st.PlatePad = pad
+	st.PlateTrigger = trigger
 	st.PlateLabels = makeBillboard(trigger, Vector3.new(0, 3.6, 0), 340, 160, 70, 4)
 	st.PlateLabels[1].Text = def.PlateTitle
 	st.PlateLabels[1].TextColor3 = def.Accent
@@ -365,6 +389,7 @@ function PlotUpgradePad:update(plot, data)
 		return
 	end
 	local level = if data then self.Def.getLevel(data) else 0
+	plot.Model:SetAttribute("Nivel" .. self.Def.Key, level) -- lo lee la guía del cliente (Guide)
 	local sizeKey = plot.Floor.Size.X .. "x" .. plot.Floor.Size.Z
 	if st.PlateKey ~= sizeKey then
 		local ok, err = pcall(self.buildPlate, self, plot)
