@@ -245,6 +245,7 @@ end
 
 -- Parcela: objetos colocados que generan dinero/s
 Config.Plot = {
+	MaxInventory = 300, -- objetos máximos guardados (al pasarse se venden solos los de menos valor no colocados)
 	BaseSlots = 6,
 	SlotsPerRebirth = 2, -- cada rebirth añade espacios
 	-- Parcelas generadas por código (la Base, al inicio del camino) si no existe Workspace.Plots:
@@ -291,6 +292,12 @@ Config.SellSeconds = 60
 
 -- Sonidos. Id 0 = sin sonido (el código no reproduce nada si el id es 0).
 -- Para activar uno: subir el mp3 indicado a Roblox (Creator Hub > Audio) y pegar aquí el id numérico.
+-- Bonus de amigos: cada amigo de Roblox en el mismo servidor da +10% de dinero (máximo 3 amigos = +30%)
+Config.FriendBonus = {
+	PerFriend = 0.1,
+	MaxFriends = 3,
+}
+
 Config.Sounds = {
 	LootEpic = 0, -- subir assets/sounds/loot_epic.mp3 a Roblox y pegar el id
 	LootLegendary = 0, -- subir assets/sounds/loot_legendary.mp3 a Roblox y pegar el id
