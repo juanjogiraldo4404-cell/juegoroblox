@@ -50,7 +50,7 @@ if RunService:IsServer() then
 	Remotes.getEvent("Train")
 	Remotes.getEvent("StatsChanged")
 	Remotes.getEvent("BoostsChanged") -- servidor -> cliente: { [boost] = segundos restantes }
-	Remotes.getEvent("ZoneStateChanged") -- servidor -> cliente: { DiscoveredZones, UnlockedMachines, CurrentMachine }
+	Remotes.getEvent("ZoneStateChanged") -- servidor -> cliente: { DiscoveredZones }
 	Remotes.getEvent("TeleportToZone") -- cliente -> servidor: zoneId
 	Remotes.getEvent("AttackBoss") -- cliente -> servidor: zoneId del jefe
 	Remotes.getEvent("BossDamage") -- servidor -> atacante: { ZoneId, Damage, Position, Killed } (número flotante)

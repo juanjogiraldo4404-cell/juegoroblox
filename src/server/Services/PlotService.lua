@@ -5,14 +5,22 @@
 -- cartel con nombre y "$X/s"). Cada Config.Plot.GrowthEvery rebirths la parcela crece (más área).
 --
 -- Contrato de un mapa propio: Workspace.Plots/<cualquier nombre> (Model o Folder) con una BasePart "Floor"
--- (el centro, la orientación y el tamaño X/Z de la parcela; el frente es +Z local, el cartel va atrás).
--- Si no existe Workspace.Plots se genera la zona "Base" junto al spawn de la Playa.
+-- (el centro, la orientación y el tamaño X/Z de la parcela; el frente/entrada es +Z local, el cartel va atrás).
+-- Si no existe Workspace.Plots se genera la Base: 4 parcelas a cada lado del camino recto (x = 0 .. BaseLength),
+-- enfrentadas, todas iguales y con la entrada mirando al camino. Al crecer, la entrada se queda fija junto al camino.
 --
--- Cada jugador APARECE en su parcela: al recibirla (carga de datos) y en cada reaparición (CharacterAdded) se le
--- teletransporta a su entrada. Junto a la entrada (lado derecho) hay una máquina de entrenamiento personal (banco
--- de pesas con discos) y, a su lado, una placa de presión: pisarla (solo el dueño, debounce Config.PlotMachine.
--- PlateCooldown) sube data.PlotMachineLevel pagando monedas. El multiplicador de la máquina se aplica a cada
--- entrenamiento mientras el jugador está dentro de SU parcela (TrainingService.getPlotMachineMultiplier).
+-- APARECER EN LA PARCELA (robusto, no depende del orden de eventos):
+--   1. La parcela se asigna en PlayerAdded (sin esperar a la carga de datos).
+--   2. Cada parcela tiene su SpawnLocation (Neutral, Duration 0): se activa al asignarla y se pone en
+--      player.RespawnLocation, así el motor ya hace aparecer al jugador allí, también tras morir. Los SpawnLocation
+--      globales se desactivan (solo se activa el de respaldo si no hay parcela libre).
+--   3. Red de seguridad: en cada CharacterAdded (espera HumanoidRootPart) y al asignar la parcela con un personaje ya
+--      existente se hace PivotTo a la parcela, comprobando y reintentando unos instantes por si el motor recoloca al
+--      personaje después de CharacterAdded.
+-- Junto a la entrada (lado derecho) hay una máquina de entrenamiento personal (banco de pesas con discos) y, a su
+-- lado, una placa de presión: pisarla (solo el dueño, debounce Config.PlotMachine.PlateCooldown) sube
+-- data.PlotMachineLevel pagando monedas. Es la única máquina del juego y su multiplicador se aplica siempre
+-- (TrainingService.getPlotMachineMultiplier).
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -41,6 +49,8 @@ local PATH_COLOR = Color3.fromRGB(176, 166, 150)
 local PLATE_GOOD = Color3.fromRGB(70, 225, 105)
 local PLATE_BAD = Color3.fromRGB(235, 75, 70)
 local PLATE_MAX = Color3.fromRGB(255, 205, 70)
+local SPAWN_LOCAL_X = -14 -- el SpawnLocation está dentro de la parcela, a la izquierda de la puerta
+local SPAWN_FROM_FRONT = 7 -- studs hacia dentro desde el borde de la entrada
 local FRONT_RESERVE = 12 -- studs libres delante (entrada, máquina personal y placa)
 local ENTRANCE_HALF = 4 -- medio ancho de la puerta de la valla
 local BORDER_FREE_COLOR = Color3.fromRGB(110, 115, 130)
@@ -53,6 +63,8 @@ local plots = {} -- lista de { Model, Floor, Content, Sign, Board, BaseSize, Gen
 local plotOf = {} -- [Player] = plot
 local lastTeleport = {} -- [Player] = os.clock()
 local lastPlate = {} -- [Player] = os.clock() del último uso de la placa
+local fallbackSpawns = {} -- SpawnLocation globales desactivados (respaldo si no hay parcela libre)
+local hooked = {} -- [Player] = true si ya se conectó CharacterAdded
 
 local function notify(player, text: string, kind: string)
 	notifyRemote:FireClient(player, { Text = text, Kind = kind })
@@ -209,6 +221,15 @@ local function levelFor(rebirths: number): number
 	return math.floor(rebirths / Config.Plot.GrowthEvery)
 end
 
+-- Punto de aparición: SpawnLocation invisible dentro de la parcela, junto a la entrada (frente = +Z local del suelo)
+local function placeSpawn(plot)
+	local floor = plot.Floor
+	local top = floor.Size.Y / 2
+	plot.Spawn.CFrame = floor.CFrame * CFrame.new(SPAWN_LOCAL_X, top + 0.2, floor.Size.Z / 2 - SPAWN_FROM_FRONT)
+	local pos = plot.Spawn.Position + Vector3.new(0, 3.5, 0)
+	plot.SpawnTarget = CFrame.lookAt(pos, pos + floor.CFrame.LookVector) -- mirando hacia dentro de la parcela
+end
+
 local function setSize(plot, level: number)
 	local grow = Config.Plot.GrowthStep * level
 	local floor = plot.Floor
@@ -217,6 +238,13 @@ local function setSize(plot, level: number)
 		x, z = math.min(x, Config.Plot.MaxSize), math.min(z, Config.Plot.MaxSize)
 	end
 	floor.Size = Vector3.new(x, floor.Size.Y, z)
+	if plot.Generated and plot.Anchor then
+		-- La entrada (borde frontal) se queda fija junto al camino: la parcela crece hacia atrás y a los lados
+		floor.CFrame = plot.Anchor * CFrame.new(0, 0, -z / 2)
+	end
+	if plot.Spawn then
+		placeSpawn(plot)
+	end
 	if plot.Borders then
 		updateBorders(plot)
 	end
@@ -324,7 +352,7 @@ local function updatePlateGui(plot, data)
 	if level >= PM.MaxLevel then
 		state = "max"
 		labels[2].Text = ("Nivel %d (máximo)"):format(level)
-		labels[3].Text = ("Fuerza x%s en tu parcela"):format(NumberFormat.format(Config.getPlotMachineMultiplier(level)))
+		labels[3].Text = ("Fuerza x%s en todo el mapa"):format(NumberFormat.format(Config.getPlotMachineMultiplier(level)))
 		labels[4].Text = "NIVEL MÁXIMO"
 	else
 		local cost = Config.getPlotMachineCost(level)
@@ -370,7 +398,7 @@ local function upgradeMachine(plot, player)
 	Sfx.fire(player, "Purchase")
 	local _, stageNow = Config.getPlotMachineStage(level + 1)
 	local _, stageBefore = Config.getPlotMachineStage(level)
-	notify(player, ("Máquina mejorada: nivel %d (fuerza x%s en tu parcela)%s"):format(
+	notify(player, ("Máquina mejorada: nivel %d (fuerza x%s)%s"):format(
 		level + 1, NumberFormat.format(Config.getPlotMachineMultiplier(level + 1)),
 		if stageNow > stageBefore then " - ¡nuevo aspecto!" else ""
 	), "Success")
@@ -575,29 +603,38 @@ local function clearMachine(plot)
 	plot.PlateKey, plot.MachineKey, plot.PlateLabels, plot.PlatePad, plot.PlateRing, plot.PlateState = nil, nil, nil, nil, nil, nil
 end
 
--- ¿Está el jugador dentro de SU parcela? (para el bonus de la máquina personal)
-local function isInOwnPlot(player): boolean
-	local plot = plotOf[player]
-	local root = getRoot(player)
-	if not plot or not root then
+-- Mueve al personaje (PivotTo) al punto de aparición de su parcela. Devuelve true si había personaje con raíz.
+local function pivotToPlot(player, plot, target: CFrame?): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if not character or not root or not plot.SpawnTarget then
 		return false
 	end
-	local floor = plot.Floor
-	local lp = floor.CFrame:PointToObjectSpace(root.Position)
-	return math.abs(lp.X) <= floor.Size.X / 2 + 2 and math.abs(lp.Z) <= floor.Size.Z / 2 + 2 and lp.Y < 40
+	root.AssemblyLinearVelocity = Vector3.zero
+	character:PivotTo(target or plot.SpawnTarget)
+	return true
 end
 
--- Aparecer en la parcela: junto a la entrada, mirando hacia dentro
-local function spawnAtPlot(player)
-	local plot = plotOf[player]
-	local root = getRoot(player)
-	if not plot or not root then
-		return
-	end
-	local floor = plot.Floor
-	local pos = floor.CFrame:PointToWorldSpace(Vector3.new(-5, floor.Size.Y / 2 + 4, floor.Size.Z / 2 - 5))
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.CFrame = CFrame.lookAt(pos, pos + floor.CFrame.LookVector)
+-- Red de seguridad de la aparición: espera HumanoidRootPart y comprueba varias veces (el motor puede recolocar al
+-- personaje en su SpawnLocation justo después de CharacterAdded); si no está junto al punto de su parcela, lo mueve.
+-- Si aún no tiene parcela (no debería ocurrir: se asigna en PlayerAdded) no hace nada: assign() lo reintenta.
+local function ensureAtPlot(player, character)
+	task.spawn(function()
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if not root then
+			return
+		end
+		for _, delay in { 0, 0.1, 0.25, 0.5 } do
+			task.wait(delay)
+			local plot = plotOf[player]
+			if not player.Parent or player.Character ~= character or not character.Parent or not plot then
+				return
+			end
+			if not plot.SpawnTarget or (root.Position - plot.SpawnTarget.Position).Magnitude > 25 then
+				pivotToPlot(player, plot)
+			end
+		end
+	end)
 end
 
 local function refresh(player)
@@ -745,42 +782,55 @@ local function registerPlot(model: Instance, generated: boolean)
 		posts[i] = post
 	end
 
+	-- Punto fijo de la entrada (centro del borde frontal): las parcelas generadas crecen hacia atrás desde aquí
+	local anchor = floor.CFrame * CFrame.new(0, 0, floor.Size.Z / 2)
+	-- SpawnLocation propio de la parcela: desactivado hasta que tenga dueño (así nadie más aparece aquí)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Name = "SpawnParcela"
+	spawn.Size = Vector3.new(6, 0.4, 6)
+	spawn.Anchored = true
+	spawn.CanCollide = false
+	spawn.Transparency = 1
+	spawn.Neutral = true
+	spawn.AllowTeamChangeOnTouch = false
+	spawn.Duration = 0
+	spawn.Enabled = false
+	spawn.TopSurface = Enum.SurfaceType.Smooth
+	spawn.Parent = model
+
 	local plot = {
-		Model = model, Floor = floor, Content = content, Sign = sign, SignPosts = signPosts, BoardLabels = boardLabels,
+		Model = model, Floor = floor, Content = content, Anchor = anchor, Spawn = spawn, Sign = sign, SignPosts = signPosts, BoardLabels = boardLabels,
 		NameLabel = nameLabel, Borders = borders, Posts = posts, Fence = fence, GateCaps = {},
 		PlateFolder = plateFolder, MachineFolder = machineFolder,
 		BaseSize = Vector3.new(floor.Size.X, 0, floor.Size.Z), Generated = generated,
 		Owner = nil, SlotOf = {}, Level = 0,
 	}
+	placeSpawn(plot)
 	updateBorders(plot)
 	placeSign(plot)
 	setOwnerVisuals(plot)
 	table.insert(plots, plot)
 end
 
--- Zona "Base": plataforma pegada a la Playa (lado -Z) con 2 filas de parcelas
+-- La Base: PerSide parcelas a cada lado del camino recto (eje X), enfrentadas. Las impares quedan en -Z y las pares en +Z;
+-- todas iguales, con el frente (+Z local del suelo) mirando al camino y la entrada a RoadGap studs de su borde.
 local function generatePlots(): Folder
-	local P = Config.Plot
+	local P, W = Config.Plot, Config.World
 	local folder = Instance.new("Folder")
 	folder.Name = "Plots"
-	local rows = math.ceil(P.Count / P.Columns)
-	local playa = Config.World.ZoneWidth / 2
-	local totalX, totalZ = P.Columns * P.CellSize, rows * P.CellSize
-	local origin = Vector3.new(0, 0, -playa) -- esquina de la Base (x = inicio de la Playa)
 
-	WorldBuilder.buildBase(origin, totalX, totalZ, folder) -- terreno de césped, senderos, farolas y setos
-	local banner = makePart("BaseSignPole", Vector3.new(1, 10, 1), CFrame.new(origin + Vector3.new(totalX / 2, 5, 3)), Color3.fromRGB(235, 235, 245), Enum.Material.Marble, folder)
-	banner.CanCollide = false
-	local labels = makeBillboard(banner, Vector3.new(0, 7, 0), 320, 90, 200)
-	labels[1].Text = "BASE"
-	labels[2].Text = "Tus parcelas"
+	WorldBuilder.buildBase(folder) -- terreno de césped, camino, aceras, farolas, setos y arco
 
+	local entranceZ = W.RoadWidth / 2 + P.RoadGap -- |z| del borde frontal de cada parcela
 	for i = 1, P.Count do
-		local col, row = (i - 1) % P.Columns, (i - 1) // P.Columns
-		local center = origin + Vector3.new((col + 0.5) * P.CellSize, 0, -(row + 0.5) * P.CellSize)
+		local column = (i - 1) // 2
+		local south = (i - 1) % 2 == 0 -- sur = -Z (frente hacia +Z); norte = +Z (frente hacia -Z)
+		local x = (column + 0.5) * P.CellSize
+		local center = Vector3.new(x, 0.2, (if south then -1 else 1) * (entranceZ + P.BaseSize / 2))
 		local model = Instance.new("Model")
 		model.Name = "Plot" .. i
-		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), CFrame.new(center + Vector3.new(0, 0.2, 0)), FLOOR_FREE_COLOR, Enum.Material.Marble, model)
+		local cf = CFrame.new(center) * (if south then CFrame.new() else CFrame.Angles(0, math.pi, 0))
+		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), cf, FLOOR_FREE_COLOR, Enum.Material.Marble, model)
 		model.Parent = folder
 	end
 	folder.Parent = Workspace
@@ -791,6 +841,8 @@ end
 -- Asignación
 -- ---------------------------------------------------------------------------
 
+-- Asigna una parcela libre, activa su SpawnLocation y la fija como RespawnLocation del jugador. Sin parcela libre
+-- avisa y activa el spawn de respaldo (si existe) para que el jugador aparezca igualmente en el mapa.
 local function assign(player)
 	if plotOf[player] then
 		return plotOf[player]
@@ -800,9 +852,19 @@ local function assign(player)
 			plot.Owner = player
 			plot.SlotOf = {}
 			plotOf[player] = plot
+			plot.Spawn.Enabled = true
+			player.RespawnLocation = plot.Spawn
 			setOwnerVisuals(plot)
+			if player.Character then
+				ensureAtPlot(player, player.Character) -- el personaje ya existía: llevarlo a la parcela
+			end
 			return plot
 		end
+	end
+	local fallback = fallbackSpawns[1]
+	if fallback then
+		fallback.Enabled = true
+		player.RespawnLocation = fallback
 	end
 	notify(player, "No hay parcelas libres en este servidor", "Error")
 	return nil
@@ -816,6 +878,10 @@ local function release(player)
 	plotOf[player] = nil
 	plot.Owner = nil
 	plot.SlotOf = {}
+	plot.Spawn.Enabled = false
+	if player.RespawnLocation == plot.Spawn then
+		player.RespawnLocation = nil
+	end
 	plot.Content:ClearAllChildren()
 	clearMachine(plot)
 	setOwnerVisuals(plot)
@@ -833,13 +899,18 @@ local function onTeleport(player)
 		notify(player, "No tienes parcela asignada", "Error")
 		return
 	end
-	local floor = plot.Floor
-	local pos = floor.CFrame:PointToWorldSpace(Vector3.new(0, floor.Size.Y / 2 + 4, floor.Size.Z / 2 - 3))
-	root.AssemblyLinearVelocity = Vector3.zero
-	root.CFrame = CFrame.lookAt(pos, pos + floor.CFrame.LookVector)
+	pivotToPlot(player, plot)
 end
 
 function PlotService.init()
+	-- Spawns globales (del mapa generado o propios): se desactivan; solo valen como respaldo sin parcela libre
+	for _, descendant in Workspace:GetDescendants() do
+		if descendant:IsA("SpawnLocation") then
+			descendant.Enabled = false
+			table.insert(fallbackSpawns, descendant)
+		end
+	end
+
 	local folder = Workspace:FindFirstChild("Plots")
 	local generated = false
 	if not folder then
@@ -855,42 +926,43 @@ function PlotService.init()
 		warn("[PlotService] No hay parcelas en Workspace.Plots")
 	end
 
+	-- Datos cargados o inventario/espacios cambiados: repintar la parcela (idempotente). La parcela ya está asignada
+	-- desde PlayerAdded; assign() aquí solo cubre jugadores que llegaron antes de conectar los eventos.
 	local function onReady(player)
 		if not player.Parent then
 			return
 		end
-		local isNew = plotOf[player] == nil
 		if assign(player) then
 			refresh(player)
-			if isNew then
-				task.defer(spawnAtPlot, player) -- primera asignación: el personaje ya apareció en el spawn general
-			end
 		end
 	end
 	DataService.PlayerLoaded:Connect(onReady)
-	IncomeService.Changed:Connect(onReady) -- inventario, parcela o espacios cambiaron (idempotente)
+	IncomeService.Changed:Connect(onReady)
 
-	-- Reaparición (también tras morir): de nuevo en la parcela
-	local function hookCharacter(player)
-		player.CharacterAdded:Connect(function(character)
-			if character:WaitForChild("HumanoidRootPart", 10) then
-				task.defer(spawnAtPlot, player)
-			end
-		end)
+	-- Cada aparición (inicial y tras morir): esperar HumanoidRootPart y llevar al jugador a su parcela
+	local function onPlayerAdded(player)
+		if not hooked[player] then
+			hooked[player] = true
+			player.CharacterAdded:Connect(function(character)
+				ensureAtPlot(player, character)
+			end)
+		end
+		assign(player) -- antes de que cargue el personaje (y sin esperar a los datos)
+		if player.Character then
+			ensureAtPlot(player, player.Character)
+		end
 	end
 	for _, player in Players:GetPlayers() do
-		hookCharacter(player)
+		task.spawn(onPlayerAdded, player)
 	end
-	Players.PlayerAdded:Connect(hookCharacter)
+	Players.PlayerAdded:Connect(onPlayerAdded)
 
 	Players.PlayerRemoving:Connect(function(player)
 		release(player)
+		hooked[player] = nil
 		lastTeleport[player] = nil
 		lastPlate[player] = nil
 	end)
-
-	-- Bonus de la máquina personal: solo dentro de la propia parcela
-	TrainingService.setPlotChecker(isInOwnPlot)
 
 	-- Color verde/rojo de la placa según las monedas del dueño (las monedas cambian cada segundo por los ingresos)
 	task.spawn(function()

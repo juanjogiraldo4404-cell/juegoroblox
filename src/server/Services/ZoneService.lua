@@ -1,23 +1,19 @@
 --!nonstrict
--- Zonas y máquinas: genera el mapa con Terrain (WorldBuilder) si no existe Workspace.Zones, compra/uso de máquinas
--- y teletransporte a zonas descubiertas. Las zonas son de libre recorrido (sin barreras).
--- Todo autoritativo en el servidor.
+-- Zonas: genera el mapa en línea recta con Terrain (WorldBuilder) si no existe Workspace.Zones y gestiona el
+-- teletransporte a zonas descubiertas. Las zonas son de libre recorrido (sin barreras) y no tienen máquinas
+-- (la única es la personal de la parcela, ver PlotService). Todo autoritativo en el servidor.
 --
 -- Contrato de un mapa propio: Workspace.Zones/<ZonaId> con hijos
---   Platform (BasePart, obligatorio), Start (BasePart, punto de aparición),
---   BossSpawn (BasePart, opcional: posición del jefe),
---   y una BasePart por máquina llamada como su Id (p.ej. "Selva_1"); el ProximityPrompt se crea si falta.
+--   Platform (BasePart, obligatorio), Start (BasePart, punto de aparición al viajar),
+--   BossSpawn (BasePart, opcional: posición del jefe).
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
-local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
-local TrainingService = require(script.Parent.TrainingService)
-local Sfx = require(script.Parent.Parent.Sfx)
 local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local ZoneService = {}
@@ -27,7 +23,6 @@ local teleportRemote = Remotes.getEvent("TeleportToZone")
 local notifyRemote = Remotes.getEvent("Notify")
 
 local startParts = {} -- [zoneId] = BasePart
-local machineParts = {} -- [machineId] = BasePart
 local lastTeleport = {} -- [Player] = os.clock()
 
 local function notify(player, text: string, kind: string)
@@ -39,8 +34,6 @@ local function pushState(player)
 	if data then
 		stateRemote:FireClient(player, {
 			DiscoveredZones = data.DiscoveredZones,
-			UnlockedMachines = data.UnlockedMachines,
-			CurrentMachine = data.CurrentMachine,
 		})
 	end
 end
@@ -59,38 +52,8 @@ local function teleportToStart(player, zoneId: string)
 	local start = startParts[zoneId]
 	if root and start then
 		root.AssemblyLinearVelocity = Vector3.zero
-		root.CFrame = CFrame.new(start.Position + Vector3.new(0, 4, 0))
-	end
-end
-
-local function useMachine(player, machine, part)
-	local data = DataService.get(player)
-	local root = getRoot(player)
-	if not data or not root then
-		return
-	end
-	if (root.Position - part.Position).Magnitude > Config.World.MaxInteractDistance then
-		notify(player, "Estás demasiado lejos de la máquina", "Error")
-		return
-	end
-
-	if data.UnlockedMachines[machine.Id] then
-		data.CurrentMachine = machine.Id
-		notify(player, ("Usando %s (x%s)"):format(machine.Name, NumberFormat.format(machine.Multiplier)), "Success")
-		pushState(player)
-		return
-	end
-
-	-- Compra: solo monedas y distancia
-	if data.Coins < machine.Cost then
-		notify(player, "Monedas insuficientes: necesitas " .. NumberFormat.format(machine.Cost), "Error")
-	else
-		data.Coins -= machine.Cost
-		data.UnlockedMachines[machine.Id] = true
-		notify(player, ("Máquina comprada: %s. Pulsa Usar para equiparla"):format(machine.Name), "Success")
-		Sfx.fire(player, "Purchase")
-		TrainingService.syncStats(player)
-		pushState(player)
+		local pos = start.Position + Vector3.new(0, 4, 0)
+		root.Parent:PivotTo(CFrame.lookAt(pos, pos + Vector3.xAxis)) -- mirando por el camino, hacia la siguiente zona
 	end
 end
 
@@ -139,13 +102,13 @@ local function buildZone(index: number, root: Instance)
 	local zone = Config.Zones[index]
 	local folder = Instance.new("Folder")
 	folder.Name = zone.Id
-	-- Terreno, camino, arco, máquinas y decoración (ver WorldBuilder)
+	-- Terreno, camino, arco, arena del jefe y decoración (ver WorldBuilder)
 	WorldBuilder.populateZone(index, folder)
 	folder.Parent = root
 	return folder
 end
 
--- Conecta prompts de una carpeta de zona (generada o propia)
+-- Registra el punto de inicio de una carpeta de zona (generada o propia)
 local function bindZone(index: number, folder: Instance)
 	local zone = Config.Zones[index]
 
@@ -153,29 +116,6 @@ local function bindZone(index: number, folder: Instance)
 	local start = folder:FindFirstChild("Start") or platform
 	if start and start:IsA("BasePart") then
 		startParts[zone.Id] = start
-	end
-
-	for _, machine in zone.Machines do
-		local part = folder:FindFirstChild(machine.Id, true)
-		if part and part:IsA("BasePart") then
-			machineParts[machine.Id] = part
-			local prompt = part:FindFirstChildOfClass("ProximityPrompt")
-			if not prompt then
-				prompt = Instance.new("ProximityPrompt")
-				prompt.Parent = part
-			end
-			prompt.ActionText = "Comprar" -- el cliente lo cambia localmente a "Usar" si ya es suya
-			prompt.ObjectText = machine.Name
-			prompt.HoldDuration = 0
-			prompt.MaxActivationDistance = 10
-			prompt.RequiresLineOfSight = false
-			prompt:SetAttribute("MachineId", machine.Id)
-			prompt.Triggered:Connect(function(player)
-				useMachine(player, machine, part)
-			end)
-		else
-			warn("[ZoneService] No se encontró la máquina " .. machine.Id)
-		end
 	end
 end
 
@@ -189,7 +129,7 @@ function ZoneService.init()
 		end
 		WorldBuilder.buildTransitions()
 		if not Workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
-			WorldBuilder.buildSpawn(zonesRoot)
+			WorldBuilder.buildFallbackSpawn(zonesRoot) -- solo respaldo (PlotService lo activa si no hay parcela libre)
 		end
 		zonesRoot.Parent = Workspace
 	end

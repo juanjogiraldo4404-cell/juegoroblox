@@ -4,7 +4,8 @@
 -- (clave = UserId) y se lee el top y se pinta en tableros físicos (SurfaceGui).
 --
 -- Tableros: si existe Workspace.Leaderboards/<Id> (BasePart, Id de Config.Leaderboards.Boards) se usa esa parte;
--- si no, se generan en la Playa (cara +Z, de espaldas a la Base).
+-- si no, se generan junto a las parcelas: tres tableros en el extremo de la Base donde empieza el camino (x < 0),
+-- mirando hacia +X (hacia el camino y las parcelas).
 
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
@@ -71,11 +72,11 @@ end
 -- Tableros físicos
 -- ---------------------------------------------------------------------------
 
-local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance): Part
+local function makePart(name: string, size: Vector3, cframe: CFrame, color: Color3, parent: Instance): Part
 	local part = Instance.new("Part")
 	part.Name = name
 	part.Size = size
-	part.Position = position
+	part.CFrame = cframe
 	part.Color = color
 	part.Anchored = true
 	part.TopSurface = Enum.SurfaceType.Smooth
@@ -88,7 +89,7 @@ end
 local function buildGui(part: BasePart, boardDef): { TextLabel }
 	local gui = Instance.new("SurfaceGui")
 	gui.Name = "Leaderboard"
-	gui.Face = Enum.NormalId.Back -- +Z local = hacia la Playa si la parte no está rotada
+	gui.Face = Enum.NormalId.Back -- +Z local: los tableros generados se giran para que +Z mire hacia +X (el camino)
 	gui.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 	gui.CanvasSize = CANVAS
 	gui.LightInfluence = 0
@@ -137,16 +138,17 @@ local function buildBoards()
 		folder.Name = "Leaderboards"
 		folder.Parent = Workspace
 	end
-	local playaCenterX = Config.World.ZoneLength / 2
-	local z = -(Config.World.ZoneWidth / 2) + 5 -- junto al borde de la Base
+	-- Orientación: +Z local = +X del mundo (giro de +90 grados en Y). Eje local X = eje Z del mundo.
+	local facing = CFrame.Angles(0, math.rad(90), 0)
+	local boardX = -14
 	for index, def in Config.Leaderboards.Boards do
 		local part = folder:FindFirstChild(def.Id)
 		if not part and not custom then
-			local x = playaCenterX + (index - 2) * 50
+			local z = (index - 2) * 34
 			local legs = Vector3.new(1, 10, 1)
-			makePart(def.Id .. "_LegL", legs, Vector3.new(x - 12, 5, z), Color3.fromRGB(60, 60, 65), folder)
-			makePart(def.Id .. "_LegR", legs, Vector3.new(x + 12, 5, z), Color3.fromRGB(60, 60, 65), folder)
-			part = makePart(def.Id, Vector3.new(28, 18, 1), Vector3.new(x, 18, z), Color3.fromRGB(15, 15, 20), folder)
+			makePart(def.Id .. "_LegL", legs, CFrame.new(boardX, 5, z - 12), Color3.fromRGB(60, 60, 65), folder)
+			makePart(def.Id .. "_LegR", legs, CFrame.new(boardX, 5, z + 12), Color3.fromRGB(60, 60, 65), folder)
+			part = makePart(def.Id, Vector3.new(28, 18, 1), CFrame.new(boardX, 18, z) * facing, Color3.fromRGB(15, 15, 20), folder)
 		end
 		if part and part:IsA("BasePart") then
 			guiRows[def.Id] = buildGui(part, def)

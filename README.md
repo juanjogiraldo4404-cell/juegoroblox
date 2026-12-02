@@ -48,9 +48,9 @@ Sin esto, en Studio el juego usa un perfil temporal que no se guarda.
 
 ## Fase 2 (implementada; ver cambios de diseño en la Fase 3)
 
-- **Zonas** (Config.Zones): Playa, Selva (1K), Volcán (50K), Glaciar (1M), Cielo (50M) y Espacio (1B + 1 rebirth), alineadas en el eje X. `ZoneService` genera el mapa si no existe `Workspace.Zones` (cartel, barrera de neón, máquinas con ProximityPrompt).
+- **Zonas** (Config.Zones): Playa, Selva (1K), Volcán (50K), Glaciar (1M), Cielo (50M) y Espacio (1B + 1 rebirth), alineadas en el eje X. `ZoneService` genera el mapa si no existe `Workspace.Zones` (ver "Mapa en línea recta"). Las máquinas de zona de esta fase se ELIMINARON (ver más abajo).
 - **Acceso validado en servidor:** al tocar una zona sin cumplir el requisito se devuelve al jugador a la zona anterior con aviso; al cumplirlo por primera vez se desbloquea y se notifica.
-- **Máquinas:** multiplican la fuerza por entrenamiento; compra (monedas + fuerza) y uso validados en servidor, con comprobación de distancia.
+- ~~Máquinas de zona~~ (eliminadas): la única máquina es la personal de la parcela.
 - **Teletransporte** a zonas desbloqueadas desde el botón "Zonas" del HUD; notificaciones tipo toast.
 - **Boosts que se pausan al salir:** `data.Boosts[nombre]` guarda segundos restantes; `BoostService` descuenta solo con el jugador conectado. El HUD muestra el contador mm:ss.
 - Datos en versión 3 (migraciones: boosts a segundos restantes, zonas/máquinas).
@@ -60,7 +60,6 @@ Sin esto, en Studio el juego usa un perfil temporal que no se guarda.
 Cambios de diseño respecto a la Fase 2:
 - **Zonas libres:** no hay muros ni validación por `Touched`. Se puede caminar por todo el mapa; el reto es que cada jefe es mucho más fuerte. Una zona se **descubre** al derrotar al jefe de la anterior (Playa siempre) y el panel Zonas permite teletransportarse solo a zonas descubiertas. `RecommendedStrength` es solo informativa.
 - **Entrenar da solo Fuerza.** Las monedas salen únicamente de los objetos colocados en la parcela.
-- **3 máquinas por zona**, compradas con monedas (se valida dinero y distancia; ya no hay fuerza mínima). Playa_1 es gratis.
 
 Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItems`; se coloca solo si hay hueco, si no va al almacén) -> los objetos colocados generan el dinero/s** (`IncomeService`, cada segundo y solo con el jugador conectado).
 
@@ -75,17 +74,17 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 ### Notas de economía
 
 - Dinero/s de un objeto = `MoneyBase` (1, 10, 100, 1K, 10K, 100K por zona) x rareza.
-- Precio de máquinas = `MoneyBase` x 1000 / 3000 / 9000 (Playa: gratis, 1K, 3K). Con un objeto Común/Raro/Épico por muerte de jefe (cada 1-3 min), en unos 10-15 minutos en la zona se compran 2-3 máquinas con el dinero de esa zona (la suerte con Legendario/Mítico lo acelera mucho; los objetos de zonas anteriores siguen sumando).
-- Los multiplicadores de máquina suben x2 por máquina (1 a 131072), igual que la vida de los jefes sube x8 por zona.
+- La fuerza ya no depende de máquinas de zona: el multiplicador sale de la máquina personal de la parcela (ver "Economía de la máquina personal").
+- La vida de los jefes (y la fuerza recomendada) sube x8 por zona y el dinero/s x10.
 
 ## Fase 4 (implementada) - Parcela visual y Rebirth
 
-- **Parcelas** (`PlotService`): 8 parcelas en una zona "Base" pegada a la Playa (junto al spawn), generadas por código si no existe `Workspace.Plots`. Se asigna una libre al entrar (con cartel "Parcela de <nombre>") y se libera al salir (el servidor admite 8 jugadores; con más, los extra no tienen parcela). Un mapa propio puede usar `Workspace.Plots/<modelo>` con una BasePart `Floor` (frente = +Z local).
+- **Parcelas** (`PlotService`): 8 parcelas en la "Base" (4 a cada lado del camino recto, enfrentadas), generadas por código si no existe `Workspace.Plots`. Se asigna una libre al entrar (con cartel "Parcela de <nombre>") y se libera al salir (el servidor admite 8 jugadores; con más, los extra no tienen parcela). Un mapa propio puede usar `Workspace.Plots/<modelo>` con una BasePart `Floor` (frente = +Z local).
 - **Pedestales** = espacios (6 + 2 por rebirth). Cada objeto colocado aparece sobre su pedestal como un modelo simple (forma, material y color por rareza en `Config.PlotVisuals`), con cartel de nombre y "$X/s"; Épico o superior añade partículas y PointLight. Colocar/quitar en el Inventario actualiza los pedestales; cada objeto conserva su pedestal mientras siga colocado.
-- **Crecimiento:** cada 5 rebirths el lado de la parcela crece 5 studs (máximo 48, el tamaño de la celda).
+- **Crecimiento:** cada 5 rebirths el lado de la parcela crece 5 studs (60 -> máximo 68; la entrada se queda fija junto al camino).
 - **Mi parcela:** botón en el panel Zonas que teletransporta a tu parcela.
 - **Vender:** en el Almacén, botón "Vender $X" (dinero/s x 60) con confirmación. Solo objetos no colocados; validado en servidor.
-- **Rebirth** (`RebirthService`, panel "Rebirth"): el rebirth n requiere monedas >= 10K x 2.5^n, fuerza >= 2.5K x 4^n y haber derrotado al jefe de la zona de índice min(n+1, 6) (`data.BossesDefeated`). Reinicia Fuerza, Monedas y máquinas (vuelve a Playa_1); mantiene objetos, inventario, zonas descubiertas y mascotas; suma +1 Rebirths (multiplicador de fuerza permanente 1 + 0.5 x n) y +2 espacios. Todo se valida en el servidor; el cliente muestra los requisitos con check/cruz, la recompensa y una confirmación, y reproduce una cinemática corta con el sonido Rebirth.
+- **Rebirth** (`RebirthService`, panel "Rebirth"): el rebirth n requiere monedas >= 10K x 2.5^n, fuerza >= 2.5K x 4^n y haber derrotado al jefe de la zona de índice min(n+1, 6) (`data.BossesDefeated`). Reinicia Fuerza, Monedas y el nivel de la máquina personal; mantiene objetos, inventario, zonas descubiertas y mascotas; suma +1 Rebirths (multiplicador de fuerza permanente 1 + 0.5 x n) y +2 espacios. Todo se valida en el servidor; el cliente muestra los requisitos con check/cruz, la recompensa y una confirmación, y reproduce una cinemática corta con el sonido Rebirth.
 - `leaderstats` incluye Rebirths. Datos en **versión 5** (migración: `BossesDefeated` se deduce de las zonas descubiertas).
 
 ## Fase 5 (implementada) - Intercambios
@@ -115,19 +114,49 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 
 - **Recompensa diaria** (`DailyService`): racha de 7 días (`Config.Retention.Daily`), una vez por día UTC. Las monedas son `MoneyBase` de la zona más alta descubierta x `CoinsScale` (escalan con el progreso); el día 7 añade una Poción x2 Fuerza de 5 min. Si pasan más de 48 h desde el último cobro, la racha vuelve al día 1; tras el día 7 el ciclo empieza de nuevo.
 - **Tiempo jugado** (`PlaytimeService`): reclamables a los 5, 15, 30 y 60 min de la sesión (no se guardan; se reinician al entrar).
-- **Códigos** (`CodeService`, Remote `RedeemCode`): `Config.Retention.Codes = { CODIGO = { Reward, Expires? } }`. Una vez por jugador (`data.RedeemedCodes`), sin distinguir mayúsculas, con cooldown. Incluidos: `LANZAMIENTO` (Poción x2 Suerte 10 min) y `TITAN` (monedas = MoneyBase x 1000, el coste de una máquina de tu zona).
+- **Códigos** (`CodeService`, Remote `RedeemCode`): `Config.Retention.Codes = { CODIGO = { Reward, Expires? } }`. Una vez por jugador (`data.RedeemedCodes`), sin distinguir mayúsculas, con cooldown. Incluidos: `LANZAMIENTO` (Poción x2 Suerte 10 min) y `TITAN` (monedas = MoneyBase x 1000).
 - **Misiones diarias** (`MissionService`): 3 distintas al azar del pool `Config.Retention.Missions` (entrenar N veces, derrotar N jefes, conseguir un Épico+, colocar objetos), con progreso y recompensa; se renuevan cada día UTC. El progreso llega por el bus `Events.lua`.
 - **Panel "Recompensas"** (botón arriba a la derecha, con aviso "(!)" si hay algo que cobrar): pestañas Diaria, Tiempo, Misiones y Códigos.
-- **Clasificaciones globales** (`LeaderboardService`, OrderedDataStore): Fuerza máxima total (`data.MaxStrength`, no se pierde al hacer rebirth), Rebirths y Dinero/s. Se escribe y se lee cada 180 s (`Config.Leaderboards.UpdateInterval`). Tableros físicos con `SurfaceGui` (top 10) generados en la Playa; para usar los tuyos crea `Workspace.Leaderboards/<MaxStrength|Rebirths|Income>` (BasePart; el tablero se pinta en su cara trasera, +Z local).
-- **Datos en versión 7** (migración 6 -> 7: `ProcessedReceipts`, `Settings`, `MaxStrength`, `Daily`, `RedeemedCodes`, `Missions`). **Versión 8** añade `PlotMachineLevel` (ver Máquina personal).
+- **Clasificaciones globales** (`LeaderboardService`, OrderedDataStore): Fuerza máxima total (`data.MaxStrength`, no se pierde al hacer rebirth), Rebirths y Dinero/s. Se escribe y se lee cada 180 s (`Config.Leaderboards.UpdateInterval`). Tableros físicos con `SurfaceGui` (top 10) generados junto a las parcelas (extremo de la Base donde empieza el camino, mirando al camino); para usar los tuyos crea `Workspace.Leaderboards/<MaxStrength|Rebirths|Income>` (BasePart; el tablero se pinta en su cara trasera, +Z local).
+- **Datos en versión 7** (migración 6 -> 7: `ProcessedReceipts`, `Settings`, `MaxStrength`, `Daily`, `RedeemedCodes`, `Missions`). **Versión 8** añade `PlotMachineLevel`. **Versión 9** elimina `UnlockedMachines` y `CurrentMachine` (migración 8 -> 9; además `migrate` los borra siempre, así que los perfiles antiguos se limpian solos).
 
-## Máquina personal de la parcela, cámara y combate (cambios recientes)
+## Mapa en línea recta, parcelas y máquina personal (cambios recientes)
 
-- **Aparecer en la parcela:** al cargar los datos y en cada reaparición (también tras morir) el jugador aparece en la entrada de su parcela (`PlotService`). Sin parcela libre (servidor lleno) recibe un aviso y no pasa nada más.
-- **Máquina personal:** a la derecha de la entrada hay un banco de pesas con discos y, a su lado, una placa de presión neón con cartel ("Mejorar máquina", nivel, bonus actual > siguiente, coste; verde si puedes pagarlo, rojo si no). Pisarla (solo el dueño, debounce 1 s en servidor) sube un nivel: la placa se hunde, suena `Purchase` (sonido integrado si el id es 0), salen partículas y la máquina cambia de aspecto cada 5 niveles (Hierro, Bronce, Plata, Oro con brillo, Titán neón).
-- **Fórmulas** (`Config.PlotMachine`): coste = `floor(100 x 1.6^nivel)`; multiplicador = `1 + nivel x 0.5`; máximo nivel 20 (x11). Coste acumulado: nivel 5 ~1,6 K (x3,5), nivel 10 ~18 K (x6), nivel 20 ~2 M (x11). Referencia: la máquina Playa x2 cuesta 1.000 y el primer rebirth 10.000 monedas.
-- **Cómo se usa:** no hay que "equiparla": su multiplicador se aplica a **cada entrenamiento mientras estás dentro de tu parcela** (el servidor comprueba la posición) y se multiplica con rebirth, máquina de zona y boosts (`TrainingService.getPlotMachineMultiplier`). Así entrenar en casa compensa frente a quedarse en la zona.
-- **Rebirth:** SÍ reinicia el nivel a 0 (junto a Fuerza, Monedas y máquinas de zona), para que cada rebirth vuelva a exigir la inversión.
+### Mapa en línea recta (`Config.World`, `Config.Plot`)
+
+Todo el mapa es una recta a lo largo del eje X con un camino central de **40 studs** de ancho (|z| < 20, sin objetos que lo bloqueen: solo marcas planas sin colisión):
+
+- **Base** (x = 0 .. 288): 8 parcelas de 60x60 (4 por lado, enfrentadas, celdas de 72 studs), todas iguales, con la entrada (puerta de la valla, plaza, máquina personal y placa) mirando al camino y una acera de 4 studs. Arco "BASE" al inicio, farolas en las aceras y tableros de clasificación en el extremo oeste (x = -14), mirando al camino.
+- **Zonas** a continuación, en orden Playa, Selva, Volcán, Glaciar, Cielo, Espacio: tramos de 240 studs (`Config.getZoneX0(i)` = 288 + (i-1) x 240) con terreno y decoración a los lados, **arco de entrada** a lo ancho del camino, pad de teletransporte plano y la **arena circular del jefe** (radio 30, tangente al camino, al final del tramo; el lado alterna: Playa -Z, Selva +Z, ...). El jefe queda en el centro de su arena (`BossSpawn`); la mitad del camino del lado contrario (z < ~11 hacia el otro lado) queda fuera del alcance de aggro, así que se puede pasar de largo.
+- El teletransporte de zonas y "Mi parcela" siguen funcionando. La ambientación (`Ambience`) usa `Config.getZoneIndexAtX(x)` (antes de la Playa cuenta como Playa).
+
+### Aparecer en la parcela: causa raíz y solución
+
+Causa: la aparición dependía de un único teletransporte "de una vez" y de varias carreras. (1) La parcela solo se asignaba tras cargar los datos (DataStore, hasta varios segundos) cuando el personaje ya había aparecido en el SpawnLocation global; (2) el teletransporte era un solo `task.defer` que se ejecutaba tras `refresh()` (si algo fallaba al construir la parcela/placa, nunca llegaba) y que podía adelantarse a la colocación final del personaje por el motor; (3) si no había personaje/HumanoidRootPart o el Humanoid aún no tenía vida en ese instante, `spawnAtPlot` no hacía nada y no había reintento; (4) el SpawnLocation global (Spawn) seguía siendo el de mayor prioridad en cada reaparición.
+
+Solución (`PlotService`): la parcela se asigna en `PlayerAdded` (sin esperar a los datos); cada parcela tiene un `SpawnLocation` propio (Neutral, `Duration = 0`, invisible, junto a la entrada) que solo está activo con dueño, y se pone en `player.RespawnLocation`; los SpawnLocation globales quedan desactivados (el de respaldo `FallbackSpawn` solo se activa si no hay parcela libre); en cada `CharacterAdded` (y al asignar, si el personaje ya existe) se espera `HumanoidRootPart` y se hace `PivotTo` al punto de la parcela, comprobando 4 veces (0, 0.1, 0.25 y 0.5 s) por si el motor recoloca al personaje. Nota: no se pudo ejecutar Roblox aquí; el diagnóstico sale del análisis del código.
+
+### Máquina personal (la única máquina)
+
+- Las máquinas de entrenamiento de las zonas (modelos, ProximityPrompts, compra, `Config.Zones[].Machines`, `UnlockedMachines`/`CurrentMachine`, textos de `ZonePanel`) se eliminaron por completo. La migración de datos 8 -> 9 borra los campos antiguos.
+- A la derecha de la entrada de cada parcela (lado del camino) hay un banco de pesas con discos y, a su lado, una placa de presión neón con cartel ("Mejorar máquina", nivel, bonus actual > siguiente, coste; verde si puedes pagarlo, rojo si no). Pisarla (solo el dueño, debounce 1 s en servidor) sube un nivel; la máquina cambia de aspecto cada 20 niveles (Hierro, Bronce, Plata, Oro con brillo, Titán neón).
+- **Fórmulas** (`Config.PlotMachine`): coste del nivel n -> n+1 = `floor(100 x 1.45^n)`; multiplicador = `1.25^n`; máximo nivel 100. Se aplica **siempre**, en cualquier parte del mapa: fuerza por entrenamiento = rebirth (`1 + 0.5 x rebirths`) x máquina personal x boosts (`TrainingService.getStrengthMultiplier`). El rebirth reinicia el nivel a 0.
+
+### Economía de la máquina personal
+
+Supuestos: 6 objetos colocados con valor medio 8 x `MoneyBase` de la zona (la media teórica por drop es ~29 x, la mediana ~1-5 x), 10 min de farmeo, entrenar a 4 clics/s (el máximo del servidor es ~6.7/s), sin rebirth ni boosts. "Min. para llegar a su fuerza" = tiempo entrenando desde fuerza 0 con ese nivel puesto (en la práctica se va entrenando mientras se sube).
+
+| Zona | Fuerza rec. jefe | Dinero/s | Monedas en 10 min | Nivel con 10 min | Mult. | Siguiente jefe: nivel necesario | Coste acumulado | Min. de ingresos | Min. para llegar a su fuerza |
+|---|---|---|---|---|---|---|---|---|---|
+| Playa | 300 | 48 | 28.8K | 13 | x18.2 | 0 (x1) | 0 | 0 | 10.4 |
+| Selva | 2.5K | 480 | 288K | 19 | x69.4 | 8 (x5.96) | 4.12K | 0.1 | 14.0 |
+| Volcán | 20K | 4.8K | 2.88M | 25 | x265 | 18 (x55.5) | 178K | 0.6 | 12.0 |
+| Glaciar | 160K | 48K | 28.8M | 31 | x1.01K | 27 (x414) | 5.05M | 1.8 | 13.1 |
+| Cielo | 1.3M | 480K | 288M | 37 | x3.85K | 36 (x3.08K) | 143M | 5.0 | 13.5 |
+| Espacio | 10M | 4.8M | 2.88B | 44 | x18.4K | - | - | - | - |
+
+Lectura: con el dinero de cada zona se compran los niveles necesarios para llegar a la fuerza recomendada del jefe siguiente en 15 min de entrenamiento o menos, y el coste de esos niveles son entre segundos y ~5 min de ingresos (el cuello de botella es entrenar, no el dinero). Curva de niveles: 1: 100 (x1.25), 5: 1.2K acum. (x3.05), 10: 8.9K (x9.3), 20: 375K (x86.7), 30: 15.4M (x808), 50: 26B (x70K), 100: 3e18 (x4.9e9). Un x8 de fuerza (siguiente jefe) cuesta ~9.3 niveles = ~x24 de coste, por debajo del x10 de ingresos por zona más lo acumulado de zonas anteriores.
+
 - **Parcela:** suelo de césped, valla de madera con puerta y pilares con remate neón, plaza de entrada de adoquín y cartel de dueño grande (tablón en las dos caras + nombre visible de lejos).
 - **Cámara** (`src/client/CameraGuard.lua`): las cinemáticas piden la cámara con `acquire/release`; al terminar siempre se restaura `CameraType = Custom`, `CameraSubject = Humanoid`, FOV y controles. Un vigilante corrige cualquier estado colgado cada 0,5 s. El entrenamiento por clic usa `UserInputService.InputBegan/Ended` (sin `ContextActionService` ni Sink) y solo cuenta un clic izquierdo/tap corto sin arrastre.
 - **Gráficos:** `default.project.json` fija `Lighting.Technology = Future`, `Brightness`, `EnvironmentDiffuseScale/SpecularScale = 1`, `GlobalShadows`, `ShadowSoftness`, y `Workspace.Terrain` (`Decoration`, olas y reflejos del agua) además de las opciones de cámara de `StarterPlayer`. La decoración se coloca con raycast al terreno (nada flota ni queda bajo el agua), con más variedad (palmeras, arbustos, rocas de varias piezas con cuñas, hierba, troncos, guijarros) y colores menos saturados.
@@ -139,13 +168,12 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 **Mapa con Terrain** (`WorldBuilder`, `WorldProps`, `BossModels` en `src/server/Services/`; solo se genera si no existe `Workspace.Zones`):
 - Cada zona usa `Workspace.Terrain` (FillBlock/FillBall/FillCylinder) con su material y relieve: Playa (Sand + Water, palmeras, muelle, boyas), Selva (Grass/LeafyGrass, árboles con lianas, rocas, setas brillantes), Volcán (Basalt + CrackedLava, dos volcanes con humo y brasas, charcas de lava neón con Fire), Glaciar (Snow/Glacier/Ice, lagos helados, montañas nevadas, pinos con nieve, muñecos), Cielo (isla de Grass con base de roca, nubes SmoothPlastic/ForceField, islas flotantes, arcoíris) y Espacio (Asphalt/Slate, cristales neón, asteroides, estrellas y planetas).
 - Decoración procedural con semilla fija (`Config.World.Seed`, `Random.new`): el mapa es idéntico en cada servidor. Todo está anclado, la decoración pequeña no proyecta sombra y el follaje no tiene colisión.
-- Caminos (material por zona), transiciones con manchas mezcladas en cada frontera, arco de entrada con cartel `SurfaceGui` (FredokaOne con trazo) y pad de inicio de mármol con anillo de neón.
-- Máquinas con modelo reconocible: banco con barra y discos, saco de boxeo y cinta de correr (material y color según la zona; los discos crecen y brillan en las zonas altas). La `BasePart` con el Id de la máquina es una zona de interacción invisible (contrato de `ZoneService` sin cambios).
+- Camino recto (material por zona, bordillos de neón y línea central), transiciones con manchas mezcladas en cada frontera (fuera del camino), arco de entrada con cartel `SurfaceGui` (FredokaOne con trazo), pad de inicio plano de mármol con anillo de neón y arena circular del jefe.
 - Jefes (`BossModels`): modelo grande de ~35 partes soldadas con ojos de neón, cuernos, dientes y adornos por zona (corona, pelaje, grietas de lava, púas de hielo, alas y halo, esferas orbitales). `src/client/BossAnimator.lua` los anima solo en el cliente (respiración/flotación, balanceo de brazos, cabeza, alas, halo y órbitas); solo se animan los cercanos a la cámara.
-- Parcelas: suelo de mármol, bordes de neón y postes que siguen al tamaño, pedestales de Marble teñidos por rareza con aro de Neon desde Épico; la Base tiene césped, senderos, farolas y setos.
+- Parcelas: suelo de mármol, bordes de neón y postes que siguen al tamaño, pedestales de Marble teñidos por rareza con aro de Neon desde Épico; la Base tiene césped, camino, aceras, farolas y setos.
 - Un mapa propio (`Workspace.Zones`, `Workspace.Plots`) sigue funcionando con los mismos contratos y no se toca.
 
-**Ambientación por zona** (`src/client/Ambience.lua`): según la X del jugador se hace tween de `Lighting` (ClockTime, Ambient, OutdoorAmbient, niebla), `Atmosphere`, `ColorCorrection`, `Bloom`, `SunRays` y `Sky` (estrellas en el Espacio). Hay partículas ambientales alrededor del jugador (brisa en la Playa, hojas en la Selva, ceniza/brasas en el Volcán, nieve en el Glaciar, volutas en el Cielo, estrellas en el Espacio). Los efectos se llaman `AT_Ambience_*` y no chocan con las cinemáticas. Música/ambiente: `Config.Sounds.AmbiencePlaya/Selva/Volcan/Glaciar/Cielo/Espacio` están en `0` (TODO); con un id distinto de 0 se reproducen en bucle con crossfade al cambiar de zona.
+**Ambientación por zona** (`src/client/Ambience.lua`): según la X del jugador (`Config.getZoneIndexAtX`) se hace tween de `Lighting` (ClockTime, Ambient, OutdoorAmbient, niebla), `Atmosphere`, `ColorCorrection`, `Bloom`, `SunRays` y `Sky` (estrellas en el Espacio). Hay partículas ambientales alrededor del jugador (brisa en la Playa, hojas en la Selva, ceniza/brasas en el Volcán, nieve en el Glaciar, volutas en el Cielo, estrellas en el Espacio). Los efectos se llaman `AT_Ambience_*` y no chocan con las cinemáticas. Música/ambiente: `Config.Sounds.AmbiencePlaya/Selva/Volcan/Glaciar/Cielo/Espacio` están en `0` (TODO); con un id distinto de 0 se reproducen en bucle con crossfade al cambiar de zona.
 
 **UI estilo simulador** (`src/client/UI/Theme.lua`, `SideBar.lua`, `PanelKit.lua`, `HUD.lua`):
 - Fuente `FredokaOne` y trazos negros gruesos en todo; botones de esquinas 0.25 con degradado de dos tonos, trazo oscuro, sombra y animación hover (1.08) / click (0.92) con sonido `Config.Sounds.Click` (0 = silencio).

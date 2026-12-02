@@ -66,11 +66,17 @@ Config.Boosts = {
 	LuckX2 = { DisplayName = "Poción x2 Suerte", Multiplier = 2, DurationsMinutes = { 15, 30, 60 } },
 }
 
--- Mundo generado por código (ZoneService) si no existe Workspace.Zones
+-- Mundo generado por código (ZoneService/WorldBuilder/PlotService). Todo el mapa es UNA RECTA a lo largo del eje X con
+-- un camino central de RoadWidth studs de ancho (z entre -RoadWidth/2 y +RoadWidth/2):
+--   x = 0 .. BaseLength            la Base: 4 parcelas a cada lado del camino, enfrentadas (Config.Plot)
+--   x = BaseLength + (i-1) x ZoneLength ..  el tramo de la zona i (Playa, Selva, Volcán, Glaciar, Cielo, Espacio),
+--                                   con su arco de entrada y la arena de su jefe a un lado del camino.
 Config.World = {
-	ZoneLength = 200, -- largo de cada zona en el eje X
-	ZoneWidth = 120, -- ancho (eje Z)
-	MaxInteractDistance = 18, -- distancia máxima jugador-máquina validada en servidor
+	ZoneLength = 240, -- largo de cada tramo en el eje X
+	ZoneWidth = 200, -- ancho del terreno de cada tramo (eje Z, +-100 desde el camino)
+	RoadWidth = 40, -- ancho del camino central (nada bloquea esta franja)
+	BaseLength = 0, -- se calcula más abajo: Config.Plot.PerSide x Config.Plot.CellSize
+	ArenaRadius = 30, -- radio de la arena circular del jefe (a un lado del camino, al final del tramo)
 	TeleportCooldown = 1, -- segundos mínimos entre teletransportes pedidos por el cliente
 	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
 }
@@ -78,82 +84,43 @@ Config.World = {
 -- Zonas ordenadas por progresión. Son de libre recorrido: no hay barreras. Una zona se "descubre"
 -- al derrotar al jefe de la anterior (Playa siempre) y entonces se puede viajar a ella desde el panel.
 -- RecommendedStrength es solo informativa. MoneyBase = dinero/s de un objeto Común de la zona.
--- Máquinas: Multiplier de fuerza por entrenamiento, Cost en monedas (3 por zona).
--- Costes: MoneyBase x {1000, 3000, 9000} (Playa: gratis, x1000, x3000). Ver notas de economía en el README.
+-- Ya no hay máquinas en las zonas: la única máquina es la personal de la parcela (Config.PlotMachine).
 Config.Zones = {
 	{
 		Id = "Playa", Name = "Playa", RecommendedStrength = 300, MoneyBase = 1,
 		Color = Color3.fromRGB(240, 220, 150),
-		Machines = {
-			{ Name = "Arena", Multiplier = 1, Cost = 0 },
-			{ Name = "Pesas de Playa", Multiplier = 2, Cost = 1000 },
-			{ Name = "Remo Costero", Multiplier = 4, Cost = 3000 },
-		},
 	},
 	{
 		Id = "Selva", Name = "Selva", RecommendedStrength = 2500, MoneyBase = 10,
 		Color = Color3.fromRGB(60, 170, 80),
-		Machines = {
-			{ Name = "Tronco", Multiplier = 8, Cost = 10000 },
-			{ Name = "Liana", Multiplier = 16, Cost = 30000 },
-			{ Name = "Piedra Ancestral", Multiplier = 32, Cost = 90000 },
-		},
 	},
 	{
 		Id = "Volcan", Name = "Volcán", RecommendedStrength = 20000, MoneyBase = 100,
 		Color = Color3.fromRGB(230, 80, 30),
-		Machines = {
-			{ Name = "Roca", Multiplier = 64, Cost = 100000 },
-			{ Name = "Magma", Multiplier = 128, Cost = 300000 },
-			{ Name = "Obsidiana", Multiplier = 256, Cost = 900000 },
-		},
 	},
 	{
 		Id = "Glaciar", Name = "Glaciar", RecommendedStrength = 160000, MoneyBase = 1000,
 		Color = Color3.fromRGB(150, 220, 255),
-		Machines = {
-			{ Name = "Hielo", Multiplier = 512, Cost = 1000000 },
-			{ Name = "Cristal", Multiplier = 1024, Cost = 3000000 },
-			{ Name = "Iceberg", Multiplier = 2048, Cost = 9000000 },
-		},
 	},
 	{
 		Id = "Cielo", Name = "Cielo", RecommendedStrength = 1300000, MoneyBase = 10000,
 		Color = Color3.fromRGB(130, 170, 255),
-		Machines = {
-			{ Name = "Nube", Multiplier = 4096, Cost = 10000000 },
-			{ Name = "Rayo", Multiplier = 8192, Cost = 30000000 },
-			{ Name = "Tormenta", Multiplier = 16384, Cost = 90000000 },
-		},
 	},
 	{
 		Id = "Espacio", Name = "Espacio", RecommendedStrength = 10000000, MoneyBase = 100000,
 		Color = Color3.fromRGB(120, 60, 200),
-		Machines = {
-			{ Name = "Meteorito", Multiplier = 32768, Cost = 100000000 },
-			{ Name = "Agujero Negro", Multiplier = 65536, Cost = 300000000 },
-			{ Name = "Supernova", Multiplier = 131072, Cost = 900000000 },
-		},
 	},
 }
 
--- Índices derivados. Id de máquina = "<ZonaId>_<n>" (p.ej. "Selva_2").
+-- Índices derivados
 Config.ZoneById = {} :: { [string]: any }
 Config.ZoneIndexById = {} :: { [string]: number }
-Config.MachineById = {} :: { [string]: any } -- { Id, Name, Multiplier, Cost, ZoneId }
 for index, zone in Config.Zones do
 	Config.ZoneById[zone.Id] = zone
 	Config.ZoneIndexById[zone.Id] = index
-	for n, machine in zone.Machines do
-		local m: any = machine
-		m.Id = zone.Id .. "_" .. n
-		m.ZoneId = zone.Id
-		Config.MachineById[m.Id] = m
-	end
 end
 
 Config.DefaultZoneId = "Playa"
-Config.DefaultMachineId = "Playa_1"
 
 -- Texto informativo de la fuerza recomendada de una zona
 function Config.describeRecommended(zone: any): string
@@ -277,17 +244,32 @@ end
 Config.Plot = {
 	BaseSlots = 6,
 	SlotsPerRebirth = 2, -- cada rebirth añade espacios
-	-- Parcelas generadas por código (zona "Base", junto al spawn de la Playa) si no existe Workspace.Plots
-	Count = 8,
-	Columns = 4, -- parcelas por fila (2 filas)
-	CellSize = 50, -- lado de la celda de cada parcela (studs)
-	BaseSize = 30, -- lado inicial de la parcela
+	-- Parcelas generadas por código (la Base, al inicio del camino) si no existe Workspace.Plots:
+	-- PerSide parcelas a cada lado del camino, enfrentadas, con la entrada mirando al camino.
+	PerSide = 4,
+	Count = 8, -- 2 x PerSide
+	CellSize = 72, -- ancho de la celda de cada parcela a lo largo del camino (studs)
+	RoadGap = 4, -- acera entre el borde del camino y la entrada de la parcela
+	BaseSize = 60, -- lado inicial de la parcela
 	GrowthEvery = 5, -- cada N rebirths la parcela crece
-	GrowthStep = 5, -- studs que crece el lado en cada salto
-	MaxSize = 48, -- no puede superar la celda
+	GrowthStep = 5, -- studs que crece el lado en cada salto (la entrada se queda fija junto al camino)
+	MaxSize = 68, -- no puede superar la celda (queda >= 4 studs entre parcelas vecinas)
 	PedestalSpacing = 9, -- separación máxima entre pedestales (se reduce si hay muchos)
 	TeleportCooldown = 2,
 }
+
+-- Longitud de la Base y posición X de cada tramo de zona
+Config.World.BaseLength = Config.Plot.PerSide * Config.Plot.CellSize
+
+-- X de inicio del tramo de la zona `index` (la Playa empieza justo donde acaba la Base)
+function Config.getZoneX0(index: number): number
+	return Config.World.BaseLength + (index - 1) * Config.World.ZoneLength
+end
+
+-- Índice de zona según la X (antes de la Playa cuenta como Playa; tras el Espacio, como Espacio)
+function Config.getZoneIndexAtX(x: number): number
+	return math.clamp(math.floor((x - Config.World.BaseLength) / Config.World.ZoneLength) + 1, 1, #Config.Zones)
+end
 
 -- Aspecto de los objetos colocados por rareza (Shape/Material/Scale). Color = Config.Rarities[r].Color
 -- Partículas y PointLight desde CinematicLevel >= 2 (Épico+).
@@ -327,20 +309,21 @@ Config.Sounds = {
 }
 
 -- Máquina personal de la parcela (banco de pesas junto a la entrada) + placa de mejora en el suelo.
--- Pisar la placa (solo el dueño) sube el nivel: coste = BaseCost x CostGrowth^nivelActual (monedas).
--- Bonus: multiplicador de fuerza = 1 + nivel x BonusPerLevel, que se aplica a CADA entrenamiento mientras el
--- jugador esté dentro de SU parcela (se multiplica con el rebirth, la máquina de zona y los boosts).
--- Se reinicia a 0 con cada rebirth (así cada rebirth vuelve a exigir la inversión; ver README).
--- Economía (nivel: coste acumulado / multiplicador): 1: 100 / x1.5, 5: ~1.6K / x3.5, 10: ~18K / x6, 20: ~2M / x11.
--- Para comparar: la máquina Playa x2 cuesta 1.000 y el primer rebirth pide 10.000 monedas.
+-- Es la ÚNICA máquina del juego (las máquinas de las zonas se eliminaron). Pisar la placa (solo el dueño) sube el
+-- nivel: coste = BaseCost x CostGrowth^nivelActual (monedas). Multiplicador de fuerza = BonusBase^nivel, que se aplica
+-- SIEMPRE a cada entrenamiento (en cualquier parte del mapa) y se multiplica con el rebirth y los boosts.
+-- Se reinicia a 0 con cada rebirth (cada rebirth vuelve a exigir la inversión).
+-- Escala pensada para sustituir a las máquinas de zona: la vida de los jefes (y la fuerza recomendada) crece x8 por zona,
+-- el dinero/s x10 por zona; con mult 1.25^n y coste 1.45^n, x8 de fuerza = ~9.3 niveles = ~x24 de coste (< x10 de ingresos
+-- por zona + objetos acumulados). Tabla comprobada en el README (sección Economía de la máquina personal).
 Config.PlotMachine = {
 	BaseCost = 100,
-	CostGrowth = 1.6,
-	BonusPerLevel = 0.5,
-	MaxLevel = 20,
+	CostGrowth = 1.45,
+	BonusBase = 1.25,
+	MaxLevel = 100,
 	PlateCooldown = 1, -- segundos entre usos de la placa por jugador (debounce del servidor)
-	StageEvery = 5, -- el aspecto cambia cada N niveles
-	-- Aspecto por etapa (0 = niveles 0-4, 1 = 5-9...): material y color de los discos, tamaño, discos por lado, brillo
+	StageEvery = 20, -- el aspecto cambia cada N niveles
+	-- Aspecto por etapa (0 = niveles 0-19, 1 = 20-39...): material y color de los discos, tamaño, discos por lado, brillo
 	Stages = {
 		[0] = { Name = "Hierro", Color = Color3.fromRGB(95, 100, 110), Material = Enum.Material.Metal, Disc = 2.6, Count = 1, Glow = false },
 		[1] = { Name = "Bronce", Color = Color3.fromRGB(190, 120, 70), Material = Enum.Material.Metal, Disc = 3.0, Count = 2, Glow = false },
@@ -355,7 +338,7 @@ function Config.getPlotMachineCost(level: number): number
 end
 
 function Config.getPlotMachineMultiplier(level: number): number
-	return 1 + level * Config.PlotMachine.BonusPerLevel
+	return Config.PlotMachine.BonusBase ^ level
 end
 
 function Config.getPlotMachineStage(level: number): any
@@ -366,7 +349,7 @@ end
 -- Rebirth. El rebirth n (n = rebirths actuales) exige:
 --   monedas >= BaseCost x CostFactor^n, fuerza >= BaseStrength x StrengthFactor^n
 --   y haber derrotado al jefe de la zona de índice min(n+1, #Zones).
--- Al hacerlo se reinician Fuerza y Monedas (y las máquinas); se mantienen objetos, inventario, zonas y mascotas.
+-- Al hacerlo se reinician Fuerza, Monedas y el nivel de la máquina personal; se mantienen objetos, inventario, zonas y mascotas.
 Config.Rebirth = {
 	BaseCost = 10000, -- monedas del primer rebirth
 	CostFactor = 2.5,
@@ -447,7 +430,7 @@ end
 
 -- Recompensas (retención). Una recompensa es { CoinsScale = n, Boost = "StrengthX2" | "LuckX2", BoostMinutes = m }.
 -- Monedas = MoneyBase de la zona más alta descubierta x CoinsScale (escalan con el progreso del jugador;
--- una máquina cuesta MoneyBase x 1000 / 3000 / 9000).
+-- ya no hay máquinas de zona).
 Config.Retention = {
 	-- Racha de 7 días: si pasan más de ResetAfterHours desde el último cobro, la racha vuelve al día 1.
 	-- Se puede cobrar una vez por día UTC.

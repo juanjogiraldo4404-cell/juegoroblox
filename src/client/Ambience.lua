@@ -249,8 +249,7 @@ end
 -- ---------------------------------------------------------------------------
 
 local function zoneAt(x: number): string
-	local index = math.clamp(math.floor(x / Config.World.ZoneLength) + 1, 1, #Config.Zones)
-	return Config.Zones[index].Id
+	return Config.Zones[Config.getZoneIndexAtX(x)].Id
 end
 
 local function setZone(zoneId: string, instant: boolean)
@@ -282,7 +281,7 @@ function Ambience.init()
 				local zone = zoneAt(x)
 				if zone ~= currentZone then
 					local index = Config.ZoneIndexById[zone]
-					local limit = (index - 1) * Config.World.ZoneLength
+					local limit = Config.getZoneX0(index)
 					local nextEdge = if Config.ZoneIndexById[currentZone] < index then limit + 10 else limit + Config.World.ZoneLength - 10
 					if (Config.ZoneIndexById[currentZone] < index and x >= nextEdge) or (Config.ZoneIndexById[currentZone] > index and x <= nextEdge) then
 						setZone(zone, false)

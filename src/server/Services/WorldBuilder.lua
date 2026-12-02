@@ -1,13 +1,17 @@
 --!nonstrict
 -- Generador del mapa con Terrain (se usa solo si no existe Workspace.Zones, ver ZoneService).
+-- EL MAPA ES UNA RECTA a lo largo del eje X con un camino central de Config.World.RoadWidth (40) studs de ancho:
+--   Base (x 0 .. BaseLength): 4 parcelas a cada lado del camino, enfrentadas (las crea PlotService; aquí el terreno).
+--   Tramos de zona (Playa, Selva, Volcán, Glaciar, Cielo, Espacio), uno tras otro: cada uno con su arco de entrada,
+--   terreno/decoración a los lados y la ARENA circular de su jefe a un lado del camino, al final del tramo
+--   (el lado alterna: Playa -Z, Selva +Z...). Nada bloquea la franja del camino (|z| < RoadWidth/2).
 -- Cada zona tiene su material, relieve y decoración procedural con semilla fija (Random.new(seed)):
 --   Playa (Sand + Water, palmeras, muelle), Selva (Grass/LeafyGrass, árboles, rocas, lianas),
 --   Volcán (Basalt/CrackedLava, lava neón, volcán con humo y fuego), Glaciar (Snow/Glacier/Ice, pinos, nieve),
 --   Cielo (isla de Grass flotante, nubes, islas pequeñas, arcoíris) y Espacio (Asphalt/Slate, cristales neón, estrellas).
--- Incluye caminos, transiciones entre zonas, arcos de entrada con cartel, máquinas con modelo y la Base de parcelas.
 -- Rendimiento: todo anclado, decoración pequeña sin sombra y follaje sin colisión; cantidades moderadas.
 --
--- Suelo jugable de cada zona en y = 0 (las colinas interiores solo en los bordes |z| > 40).
+-- Suelo jugable de cada zona en y = 0 (las colinas interiores solo en los bordes |z| > 34).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
@@ -20,7 +24,10 @@ local WorldBuilder = {}
 
 local M = Enum.Material
 local terrain = Workspace.Terrain
-local L, W = Config.World.ZoneLength, Config.World.ZoneWidth
+local L = Config.World.ZoneLength
+local ROAD_HALF = Config.World.RoadWidth / 2 -- medio ancho del camino (20)
+local ARENA_R = Config.World.ArenaRadius
+local ARENA_Z = ROAD_HALF + ARENA_R -- |z| del centro de la arena (tangente al camino)
 local SEED = Config.World.Seed or 20250601
 
 local function rgb(r, g, b)
@@ -79,34 +86,28 @@ end
 
 local THEMES = {
 	Playa = {
-		Emoji = "🏖️", Path = M.Limestone, Floating = false,
+		Emoji = "🏖️", Arena = M.Sandstone, Path = M.Limestone, Floating = false,
 		Arch = { Pillar = rgb(205, 160, 100), PillarMaterial = M.WoodPlanks, Trim = rgb(60, 225, 235) },
-		Machine = { Frame = rgb(170, 115, 65), FrameMat = M.WoodPlanks, Accent = rgb(40, 190, 215), Plate = rgb(70, 78, 95) },
 	},
 	Selva = {
-		Emoji = "🌴", Path = M.Cobblestone, Floating = false,
+		Emoji = "🌴", Arena = M.Mud, Path = M.Cobblestone, Floating = false,
 		Arch = { Pillar = rgb(95, 120, 85), PillarMaterial = M.Slate, Trim = rgb(150, 255, 90) },
-		Machine = { Frame = rgb(95, 120, 85), FrameMat = M.Slate, Accent = rgb(255, 200, 40), Plate = rgb(60, 70, 62) },
 	},
 	Volcan = {
-		Emoji = "🌋", Path = M.Slate, Floating = false,
+		Emoji = "🌋", Arena = M.Rock, Path = M.Slate, Floating = false,
 		Arch = { Pillar = rgb(55, 48, 52), PillarMaterial = M.Basalt, Trim = rgb(255, 120, 30) },
-		Machine = { Frame = rgb(55, 48, 52), FrameMat = M.Basalt, Accent = rgb(255, 110, 25), Plate = rgb(35, 32, 36) },
 	},
 	Glaciar = {
-		Emoji = "❄️", Path = M.Glacier, Floating = false,
+		Emoji = "❄️", Arena = M.Ice, Path = M.Glacier, Floating = false,
 		Arch = { Pillar = rgb(190, 230, 255), PillarMaterial = M.Ice, Trim = rgb(120, 230, 255) },
-		Machine = { Frame = rgb(170, 215, 245), FrameMat = M.Ice, Accent = rgb(70, 190, 255), Plate = rgb(110, 140, 175) },
 	},
 	Cielo = {
-		Emoji = "☁️", Path = M.Salt, Floating = true,
+		Emoji = "☁️", Arena = M.Limestone, Path = M.Salt, Floating = true,
 		Arch = { Pillar = rgb(245, 245, 255), PillarMaterial = M.Marble, Trim = rgb(255, 225, 100) },
-		Machine = { Frame = rgb(240, 242, 255), FrameMat = M.Marble, Accent = rgb(255, 205, 70), Plate = rgb(170, 185, 230) },
 	},
 	Espacio = {
-		Emoji = "🚀", Path = M.Slate, Floating = true,
+		Emoji = "🚀", Arena = M.Slate, Path = M.Slate, Floating = true,
 		Arch = { Pillar = rgb(50, 44, 85), PillarMaterial = M.Slate, Trim = rgb(90, 255, 230) },
-		Machine = { Frame = rgb(48, 42, 82), FrameMat = M.Slate, Accent = rgb(90, 255, 230), Plate = rgb(30, 26, 55) },
 	},
 }
 
@@ -118,10 +119,12 @@ local function newContext(index: number, folder: Folder)
 	local decor = Instance.new("Folder")
 	decor.Name = "Decor"
 	decor.Parent = folder
-	local x0 = (index - 1) * L
+	local x0 = Config.getZoneX0(index)
+	local side = if index % 2 == 1 then -1 else 1 -- lado del camino de la arena del jefe (alterna)
 	return {
 		Index = index, Zone = Config.Zones[index], Theme = THEMES[Config.Zones[index].Id],
-		X0 = x0, X1 = x0 + L, XM = x0 + L / 2, XB = x0 + L - 40, -- máquinas y jefe
+		X0 = x0, X1 = x0 + L, XM = x0 + L / 2,
+		XB = x0 + L - 50, Side = side, ArenaZ = side * ARENA_Z, -- centro de la arena del jefe
 		Rng = Random.new(SEED + index * 7919), Hills = {}, Decor = decor, Folder = folder,
 	}
 end
@@ -144,29 +147,19 @@ local function groundY(ctx, x: number, z: number): number
 	return y
 end
 
--- ¿Se puede decorar aquí? Evita camino, inicio, máquinas, jefe y (Playa) mar/tableros.
+-- ¿Se puede decorar aquí? Evita el camino (|z| < ROAD_HALF + 4), el arco de entrada, la arena del jefe y (Playa) el mar.
 local function isClear(ctx, x: number, z: number): boolean
-	if math.abs(z) < 7 then
+	if math.abs(z) < ROAD_HALF + 4 then
 		return false
 	end
-	if x < ctx.X0 + 42 and math.abs(z) < 26 then
+	local dx, dz = x - ctx.XB, z - ctx.ArenaZ
+	if dx * dx + dz * dz < (ARENA_R + 8) ^ 2 then
 		return false
 	end
-	if math.abs(x - ctx.XM) < 16 and math.abs(z) < 38 then
+	if math.abs(x - ctx.X0) < 12 and math.abs(z) < 36 then
 		return false
 	end
-	if math.abs(x - ctx.XB) < 28 and math.abs(z) < 28 then
-		return false
-	end
-	if ctx.Zone.Id == "Playa" then
-		if z > 36 then
-			return false
-		end
-		if x > 24 and x < 176 and z < -42 then
-			return false
-		end
-	end
-	if math.abs(x - ctx.X0) < 12 and math.abs(z) < 20 then
+	if ctx.Zone.Id == "Playa" and z > 54 then
 		return false
 	end
 	return true
@@ -199,7 +192,7 @@ local function scatter(ctx, count: number, fn, zAbsMin: number?, zAbsMax: number
 			fallback = true
 		end
 		local x = rng:NextNumber(ctx.X0 + 4, ctx.X1 - 4)
-		local zAbs = rng:NextNumber(zAbsMin or 8, zAbsMax or 56)
+		local zAbs = rng:NextNumber(math.max(zAbsMin or 8, ROAD_HALF + 4), math.max(zAbsMax or 56, ROAD_HALF + 5))
 		local z = if rng:NextNumber() < 0.5 then -zAbs else zAbs
 		if isClear(ctx, x, z) then
 			local y = if fallback then groundY(ctx, x, z) else terrainY(x, z)
@@ -233,25 +226,17 @@ end
 
 local function groundPlaya(ctx)
 	local x0, x1 = ctx.X0, ctx.X1
-	fillBox(x0, x1, -8, 0, -60, 40, M.Sand)
-	fillBox(x0, x1, -8, -2, 40, 44, M.Sand) -- rampa de la orilla
-	fillBox(x0, x1, -8, -4, 44, 200, M.Sand) -- fondo marino
-	fillBox(x0, x1, -4, -1, 44, 200, M.Water)
-	if ctx.Index == 1 then -- extensión oeste: arena y mar
-		fillBox(-60, 0, -8, 0, -160, 40, M.Sand)
-		fillBox(-60, 0, -8, -2, 40, 44, M.Sand)
-		fillBox(-200, 0, -8, -4, 44, 200, M.Sand)
-		fillBox(-200, 0, -4, -1, 44, 200, M.Water)
-		fillBox(-200, -60, -8, -4, -160, 44, M.Sand)
-		fillBox(-200, -60, -4, -1, -160, 44, M.Water)
-	end
+	fillBox(x0, x1, -8, 0, -100, 60, M.Sand)
+	fillBox(x0, x1, -8, -2, 60, 64, M.Sand) -- rampa de la orilla (el mar queda a +Z; la arena del jefe a -Z)
+	fillBox(x0, x1, -8, -4, 64, 200, M.Sand) -- fondo marino
+	fillBox(x0, x1, -4, -1, 64, 200, M.Water)
 	local rng = ctx.Rng
 	for _ = 1, 26 do -- manchas de arenisca
-		patch(rng:NextNumber(x0 + 8, x1 - 8), rng:NextNumber(-56, 34), 8, 8, M.Sandstone)
+		patch(rng:NextNumber(x0 + 8, x1 - 8), rng:NextNumber(-96, 56), 8, 8, M.Sandstone)
 	end
 	for _ = 1, 8 do -- rocas de la orilla
 		local x = rng:NextNumber(x0 + 10, x1 - 10)
-		ball(x, -2, rng:NextNumber(42, 52), rng:NextNumber(3, 6), M.Rock)
+		ball(x, -2, rng:NextNumber(62, 72), rng:NextNumber(3, 6), M.Rock)
 	end
 end
 
@@ -293,7 +278,7 @@ local function groundVolcan(ctx)
 	end
 
 	-- Volcán grande (pila de discos) con cráter y lava
-	local vx, vz = x0 + 150, -90
+	local vx, vz = x0 + 120, 92 -- (la arena del jefe del Volcán está en -Z)
 	for i = 0, 9 do
 		cylinder(vx, -2 + i * 4, vz, 4.2, 38 - i * 3.4, M.Basalt)
 	end
@@ -303,7 +288,7 @@ local function groundVolcan(ctx)
 		patch(vx - 12 - i * 8, vz + 6 + i * 4, 4, 4, M.CrackedLava)
 	end
 	-- Segundo volcán, más pequeño
-	local wx, wz = x0 + 30, 92
+	local wx, wz = x0 + 40, -92
 	for i = 0, 6 do
 		cylinder(wx, -2 + i * 4, wz, 4.2, 22 - i * 2.8, M.Basalt)
 	end
@@ -403,14 +388,9 @@ local function decorPlaya(ctx)
 	scatter(ctx, 30, function(p) Props.grass(decor, p, rng, rgb(150, 160, 96)) end, 8, 56)
 	scatter(ctx, 10, function(p) Props.pebbles(decor, p, rng, rgb(190, 176, 150)) end, 8, 56)
 	scatter(ctx, 4, function(p) Props.log(decor, p, rng) end, 10, 50)
-	Props.pier(decor, ctx.X0 + 120, 40, 14)
+	Props.pier(decor, ctx.X0 + 120, 60, 14)
 	for _ = 1, 8 do
-		Props.buoy(decor, Vector3.new(rng:NextNumber(ctx.X0 + 10, ctx.X1 - 10), -0.5, rng:NextNumber(70, 120)))
-	end
-	if ctx.Index == 1 then -- palmeras en la extensión oeste
-		for _ = 1, 8 do
-			Props.palm(decor, Vector3.new(rng:NextNumber(-55, -6), 0, rng:NextNumber(-60, 34)), rng)
-		end
+		Props.buoy(decor, Vector3.new(rng:NextNumber(ctx.X0 + 10, ctx.X1 - 10), -0.5, rng:NextNumber(80, 130)))
 	end
 end
 
@@ -425,12 +405,12 @@ local function decorSelva(ctx)
 	scatter(ctx, 50, function(p) Props.grass(decor, p, rng) end, 9, 58)
 	scatter(ctx, 6, function(p) Props.log(decor, p, rng) end, 10, 56)
 	scatter(ctx, 8, function(p) Props.pebbles(decor, p, rng) end, 9, 56)
-	-- Ruinas ancestrales junto al jefe
-	for i = -2, 2 do
-		if i ~= 0 then
-			local h = rng:NextNumber(8, 14)
-			Props.part(decor, "Ruina", Enum.PartType.Block, Vector3.new(2.6, h, 2.6), CFrame.new(ctx.XB + 18, h / 2, i * 14) * CFrame.Angles(0, rng:NextNumber() * 3, rng:NextNumber(-0.06, 0.06)), rgb(120, 130, 112), M.Slate, { CastShadow = false })
-		end
+	-- Ruinas ancestrales en el borde exterior de la arena del jefe (la mitad lejana al camino)
+	for i = 1, 5 do
+		local a = math.rad(20 + (i - 1) * 35)
+		local h = rng:NextNumber(8, 14)
+		local px, pz = ctx.XB + math.cos(a) * (ARENA_R + 5), ctx.ArenaZ + ctx.Side * math.sin(a) * (ARENA_R + 5)
+		Props.part(decor, "Ruina", Enum.PartType.Block, Vector3.new(2.6, h, 2.6), CFrame.new(px, h / 2, pz) * CFrame.Angles(0, rng:NextNumber() * 3, rng:NextNumber(-0.06, 0.06)), rgb(120, 130, 112), M.Slate, { CastShadow = false })
 	end
 end
 
@@ -511,7 +491,7 @@ local function decorEspacio(ctx)
 	scatter(ctx, 18, function(p) Props.neonCrystal(decor, p, rng, neon[rng:NextInteger(1, #neon)]) end, 10, 64)
 	scatter(ctx, 10, function(p) Props.rock(decor, p, rng, rgb(70, 66, 92), M.Slate) end, 9, 64)
 	for _ = 1, 20 do -- asteroides flotantes
-		Props.asteroid(decor, Vector3.new(rng:NextNumber(ctx.X0 - 20, ctx.X1 + 20), rng:NextNumber(8, 70), (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(60, 140)), rng)
+		Props.asteroid(decor, Vector3.new(rng:NextNumber(ctx.X0 - 20, ctx.X1 + 20), rng:NextNumber(8, 70), (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(90, 150)), rng)
 	end
 	for _, top in ctx.SmallIslands or {} do
 		Props.neonCrystal(decor, top, rng, neon[rng:NextInteger(1, #neon)])
@@ -539,7 +519,7 @@ local DECOR = {
 }
 
 -- ---------------------------------------------------------------------------
--- Camino, cartel, arco, pad de inicio y máquinas
+-- Camino, arco, pad de inicio y arena del jefe
 -- ---------------------------------------------------------------------------
 
 local function invisiblePart(name: string, size: Vector3, position: Vector3, parent: Instance): Part
@@ -557,78 +537,55 @@ local function invisiblePart(name: string, size: Vector3, position: Vector3, par
 	return part
 end
 
+-- Camino recto de RoadWidth studs (terreno) con bordillos de neón y línea central discontinua (sin colisión)
 local function buildPath(ctx)
-	fillBox(ctx.X0, ctx.X1, -4, 0, -4, 4, ctx.Theme.Path)
-	fillBox(ctx.XM - 4, ctx.XM + 4, -4, 0, -36, 36, ctx.Theme.Path) -- ramal hacia las máquinas
-	fillBox(ctx.XB - 8, ctx.XB + 8, -4, 0, -12, 12, ctx.Theme.Path) -- plaza del jefe
-end
-
-local function makeSignBillboard(parent: BasePart, line1: string, line2: string?, offset: Vector3, width: number, height: number)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(width, height)
-	gui.StudsOffset = offset
-	gui.MaxDistance = 130
-	gui.Parent = parent
-	local function label(text: string, y: number, h: number, color: Color3, size: number)
-		local l = Instance.new("TextLabel")
-		l.BackgroundTransparency = 1
-		l.Size = UDim2.new(1, 0, h, 0)
-		l.Position = UDim2.fromScale(0, y)
-		l.Font = Enum.Font.FredokaOne
-		l.TextScaled = true
-		l.Text = text
-		l.TextColor3 = color
-		l.Parent = gui
-		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = size
-		stroke.Color = rgb(20, 20, 30)
-		stroke.Parent = l
+	fillBox(ctx.X0, ctx.X1, -4, 0, -ROAD_HALF, ROAD_HALF, ctx.Theme.Path)
+	local trim = ctx.Theme.Arch.Trim
+	local flat = { CanCollide = false, CastShadow = false, CanTouch = false }
+	for _, side in { -1, 1 } do
+		Props.part(ctx.Decor, "Bordillo", Enum.PartType.Block, Vector3.new(L - 8, 0.2, 0.6), CFrame.new(ctx.XM, 0.1, side * (ROAD_HALF - 0.3)), trim, M.Neon, flat)
 	end
-	if line2 then
-		label(line1, 0, 0.58, Color3.new(1, 1, 1), 3)
-		label(line2, 0.58, 0.42, rgb(255, 225, 90), 2)
-	else
-		label(line1, 0, 1, Color3.new(1, 1, 1), 3)
+	for x = ctx.X0 + 16, ctx.X1 - 16, 20 do
+		Props.part(ctx.Decor, "LineaCentral", Enum.PartType.Block, Vector3.new(8, 0.12, 0.6), CFrame.new(x, 0.08, 0), Color3.new(1, 1, 1), M.SmoothPlastic, flat)
 	end
 end
 
-local function buildSignPost(ctx)
-	local zone = ctx.Zone
-	local pole = Props.part(ctx.Decor, "SignPole", Enum.PartType.Block, Vector3.new(1, 10, 1), CFrame.new(ctx.X0 + 14, 5, W / 2 - 8), rgb(95, 70, 48), M.WoodPlanks, { CastShadow = false })
-	makeSignBillboard(pole, ctx.Theme.Emoji .. " " .. zone.Name, Config.describeRecommended(zone), Vector3.new(0, 7.5, 0), 320, 90)
-end
-
+-- Arco de entrada del tramo, a lo ancho del camino (pilares fuera de la calzada)
 local function buildArch(ctx)
 	local zone, theme = ctx.Zone, ctx.Theme
 	local c1 = zone.Color:Lerp(Color3.new(1, 1, 1), 0.25)
 	local c2 = zone.Color:Lerp(Color3.new(0, 0, 0), 0.35)
 	local cf = CFrame.lookAt(Vector3.new(ctx.X0 + 4, 0, 0), Vector3.new(ctx.X0 - 100, 0, 0)) -- el cartel mira hacia -X
-	Props.arch(ctx.Decor, cf, theme.Emoji .. " " .. zone.Name:upper(), "Recomendado: " .. NumberFormat.format(zone.RecommendedStrength) .. " de Fuerza", theme.Arch, c1, c2, 28)
+	Props.arch(ctx.Decor, cf, theme.Emoji .. " " .. zone.Name:upper(), "Recomendado: " .. NumberFormat.format(zone.RecommendedStrength) .. " de Fuerza", theme.Arch, c1, c2, Config.World.RoadWidth + 6)
 end
 
--- Pad de teletransporte/inicio (Marble + anillo de neón)
+-- Pad de teletransporte/inicio (Marble + anillo de neón), plano y sin colisión (no bloquea el camino)
 local function buildStartPad(ctx, position: Vector3)
-	local pad = Props.part(ctx.Decor, "Pad", Enum.PartType.Cylinder, Vector3.new(0.5, 11, 11), CFrame.new(position.X, 0.2, position.Z) * CFrame.Angles(0, 0, math.rad(90)), rgb(240, 240, 250), M.Marble, { CastShadow = false })
-	local ring = Props.part(ctx.Decor, "AnilloPad", Enum.PartType.Cylinder, Vector3.new(0.3, 12.4, 12.4), CFrame.new(position.X, 0.1, position.Z) * CFrame.Angles(0, 0, math.rad(90)), ctx.Theme.Arch.Trim, M.Neon, { CanCollide = false, CastShadow = false })
+	local flat = { CanCollide = false, CastShadow = false }
+	Props.part(ctx.Decor, "Pad", Enum.PartType.Cylinder, Vector3.new(0.2, 11, 11), CFrame.new(position.X, 0.12, position.Z) * CFrame.Angles(0, 0, math.rad(90)), rgb(240, 240, 250), M.Marble, flat)
+	local ring = Props.part(ctx.Decor, "AnilloPad", Enum.PartType.Cylinder, Vector3.new(0.1, 12.4, 12.4), CFrame.new(position.X, 0.06, position.Z) * CFrame.Angles(0, 0, math.rad(90)), ctx.Theme.Arch.Trim, M.Neon, flat)
 	Props.addLight(ring, ctx.Theme.Arch.Trim, 0.8, 16)
-	return pad
 end
 
-local MACHINE_BUILDERS = { Props.bench, Props.punchingBag, Props.treadmill }
-
-local function buildMachines(ctx, folder: Folder)
-	local zone = ctx.Zone
-	local count = #zone.Machines
-	for n, machine in zone.Machines do
-		local z = (n - (count + 1) / 2) * 24
-		local center = Vector3.new(ctx.XM, 0, z)
-		local builder = MACHINE_BUILDERS[((n - 1) % #MACHINE_BUILDERS) + 1]
-		local label = "x" .. NumberFormat.format(machine.Multiplier)
-		builder(ctx.Decor, CFrame.new(center), ctx.Theme.Machine, ctx.Index, label)
-
-		-- Zona de interacción invisible con el nombre de la máquina: lleva el ProximityPrompt (ZoneService.bindZone)
-		local hitbox = invisiblePart(machine.Id, Vector3.new(10, 8, 10), center + Vector3.new(0, 4, 0), folder)
-		makeSignBillboard(hitbox, machine.Name, label, Vector3.new(0, 9, 0), 240, 64)
+-- Arena circular del jefe: disco de terreno a un lado del camino (tangente a la calzada, unida por un tramo corto),
+-- con el relieve previo despejado, aro de luces de neón y farolas en la mitad lejana.
+local function buildArena(ctx)
+	local ax, az = ctx.XB, ctx.ArenaZ
+	cylinder(ax, 15, az, 30, ARENA_R + 2, Enum.Material.Air) -- despeja colinas/volcanes que se solapen
+	cylinder(ax, -2, az, 4, ARENA_R, ctx.Theme.Arena)
+	local z0, z1 = ctx.Side * (ROAD_HALF - 2), ctx.Side * (ROAD_HALF + 4)
+	fillBox(ax - 8, ax + 8, -4, 0, math.min(z0, z1), math.max(z0, z1), ctx.Theme.Path) -- conexión con el camino
+	local trim = ctx.Theme.Arch.Trim
+	for i = 0, 23 do
+		local a = i / 24 * math.pi * 2
+		local px, pz = ax + math.cos(a) * (ARENA_R - 1), az + math.sin(a) * (ARENA_R - 1)
+		if math.abs(pz) > ROAD_HALF + 1 then -- sin luces sobre la entrada desde el camino
+			Props.part(ctx.Decor, "ArenaLuz", Enum.PartType.Block, Vector3.new(1.4, 0.4, 1.4), CFrame.new(px, 0.2, pz), trim, M.Neon, { CanCollide = false, CastShadow = false, CanTouch = false })
+		end
+	end
+	for i = 0, 6 do
+		local a = i / 6 * math.pi
+		Props.lamp(ctx.Decor, Vector3.new(ax + math.cos(a) * (ARENA_R + 1), 0, az + ctx.Side * math.sin(a) * (ARENA_R + 1)), trim)
 	end
 end
 
@@ -638,8 +595,8 @@ end
 
 local painted = false
 
--- Genera la zona `index` dentro de `folder` (Workspace.Zones/<Id>). Crea Platform (invisible), Start,
--- BossSpawn y una BasePart por máquina llamada como su Id (contrato de ZoneService).
+-- Genera el tramo de la zona `index` dentro de `folder` (Workspace.Zones/<Id>). Crea Platform (invisible), Start y
+-- BossSpawn (centro de la arena del jefe), contrato de ZoneService/BossService.
 function WorldBuilder.populateZone(index: number, folder: Folder)
 	if not painted then
 		painted = true
@@ -648,19 +605,18 @@ function WorldBuilder.populateZone(index: number, folder: Folder)
 	local ctx = newContext(index, folder)
 	GROUND[ctx.Zone.Id](ctx)
 	buildPath(ctx)
+	buildArena(ctx)
 
-	invisiblePart("Platform", Vector3.new(L, 2, W), Vector3.new(ctx.XM, -1, 0), folder)
+	invisiblePart("Platform", Vector3.new(L, 2, Config.World.ZoneWidth), Vector3.new(ctx.XM, -1, 0), folder)
 	local start = invisiblePart("Start", Vector3.new(4, 1, 4), Vector3.new(ctx.X0 + 25, 0.5, 0), folder)
-	invisiblePart("BossSpawn", Vector3.new(4, 1, 4), Vector3.new(ctx.XB, 0, 0), folder)
+	invisiblePart("BossSpawn", Vector3.new(4, 1, 4), Vector3.new(ctx.XB, 0, ctx.ArenaZ), folder)
 
 	buildStartPad(ctx, start.Position)
-	buildSignPost(ctx)
 	buildArch(ctx)
-	buildMachines(ctx, folder)
 	DECOR[ctx.Zone.Id](ctx)
 end
 
--- Transiciones suaves: parches del material de la zona vecina a ambos lados de cada frontera
+-- Transiciones suaves: parches del material de la zona vecina a ambos lados de cada frontera (fuera del camino)
 function WorldBuilder.buildTransitions()
 	local rng = Random.new(SEED + 31337)
 	local function groundOf(zoneId: string): Enum.Material
@@ -668,74 +624,92 @@ function WorldBuilder.buildTransitions()
 			Playa = M.Sand, Selva = M.Grass, Volcan = M.Basalt, Glaciar = M.Snow, Cielo = M.Grass, Espacio = M.Asphalt,
 		})[zoneId]
 	end
+	local function randomZ(zMax: number): number
+		return (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(ROAD_HALF + 4, zMax)
+	end
 	for i = 1, #Config.Zones - 1 do
 		local a, b = Config.Zones[i], Config.Zones[i + 1]
-		local xb = i * L
-		local zMax = if a.Id == "Playa" then 34 else 66
+		local xb = Config.getZoneX0(i + 1)
+		local zMax = if a.Id == "Playa" then 56 else 66
 		for _ = 1, 22 do
 			local off = rng:NextNumber(0, 22) * rng:NextNumber(0.3, 1)
-			local z = rng:NextNumber(-zMax, zMax)
-			patch(xb - off, z, 8, 8, groundOf(b.Id))
+			patch(xb - off, randomZ(zMax), 8, 8, groundOf(b.Id))
 			local off2 = rng:NextNumber(0, 22) * rng:NextNumber(0.3, 1)
-			patch(xb + off2, rng:NextNumber(-zMax, zMax), 8, 8, groundOf(a.Id))
+			patch(xb + off2, randomZ(zMax), 8, 8, groundOf(a.Id))
 		end
 	end
 end
 
--- Spawn inicial bonito (pad de mármol con anillo de neón). Devuelve el SpawnLocation.
-function WorldBuilder.buildSpawn(parent: Instance): SpawnLocation
+-- Spawn de RESPALDO (marmol, plano): solo se activa si un jugador no tiene parcela (servidor lleno). PlotService lo
+-- deja desactivado (Enabled = false) y crea un SpawnLocation propio por parcela.
+function WorldBuilder.buildFallbackSpawn(parent: Instance): SpawnLocation
 	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "Spawn"
-	spawn.Size = Vector3.new(8, 1, 8)
-	spawn.Position = Vector3.new(15, 0.5, 0)
+	spawn.Name = "FallbackSpawn"
+	spawn.Size = Vector3.new(8, 0.2, 8)
+	spawn.Position = Vector3.new(Config.getZoneX0(1) + 45, 0.1, 0)
 	spawn.Anchored = true
 	spawn.Neutral = true
+	spawn.Enabled = false
+	spawn.CanCollide = false
 	spawn.Material = M.Marble
 	spawn.Color = rgb(245, 245, 255)
 	spawn.TopSurface = Enum.SurfaceType.Smooth
 	spawn.Parent = parent
-	local ring = Props.part(parent, "SpawnAnillo", Enum.PartType.Cylinder, Vector3.new(0.3, 12, 12), CFrame.new(15, 0.13, 0) * CFrame.Angles(0, 0, math.rad(90)), rgb(60, 225, 235), M.Neon, { CanCollide = false, CastShadow = false })
-	Props.addLight(ring, rgb(60, 225, 235), 0.8, 18)
 	return spawn
 end
 
--- Terreno de la zona "Base" (parcelas): césped con senderos, farolas y setos.
--- origin = esquina (x inicial, 0, z de la Playa); la Base se extiende hacia -Z.
-function WorldBuilder.buildBase(origin: Vector3, totalX: number, totalZ: number, parent: Instance)
+-- Terreno de la Base: césped a ambos lados del camino (que arranca en x = 0) con aceras, farolas, setos y un arco
+-- "BASE". Las parcelas (4 por lado) las coloca PlotService encima.
+function WorldBuilder.buildBase(parent: Instance)
 	if not painted then
 		painted = true
 		paintTerrain()
 	end
 	local rng = Random.new(SEED + 99)
-	local x0, x1 = origin.X, origin.X + totalX
-	local z1, z0 = origin.Z, origin.Z - totalZ
-	fillBox(x0, x1, -8, 0, z0, z1, M.Grass)
-	for _ = 1, 24 do
-		patch(rng:NextNumber(x0 + 8, x1 - 8), rng:NextNumber(z0 + 8, z1 - 8), 8, 8, M.LeafyGrass)
+	local len = Config.World.BaseLength
+	local x0, x1, zExt = -40, len, 100
+	fillBox(x0, x1, -8, 0, -zExt, zExt, M.Grass)
+	for _ = 1, 30 do
+		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(ROAD_HALF + 8, zExt - 8)
+		patch(rng:NextNumber(x0 + 8, x1 - 8), z, 8, 8, M.LeafyGrass)
 	end
-	-- Sendero central (entre filas) y perimetral
-	fillBox(x0, x1, -4, 0, z1 - 4, z1, M.Pavement)
-	fillBox(x0, x1, -4, 0, z0, z0 + 4, M.Pavement)
-	for col = 0, math.floor(totalX / 50) do
-		local x = snap(x0 + col * 50)
-		fillBox(x - 2, x + 2, -4, 0, z0, z1, M.Pavement)
-	end
-	-- Farolas y setos en el perímetro
+	-- Camino y aceras (hasta la entrada de las parcelas)
+	local walk = ROAD_HALF + Config.Plot.RoadGap
+	fillBox(0, x1, -4, 0, -ROAD_HALF, ROAD_HALF, M.Pavement)
+	fillBox(0, x1, -4, 0, ROAD_HALF, walk, M.Cobblestone)
+	fillBox(0, x1, -4, 0, -walk, -ROAD_HALF, M.Cobblestone)
+
 	local decor = Instance.new("Folder")
 	decor.Name = "BaseDecor"
 	decor.Parent = parent
 	local neon = rgb(120, 220, 255)
-	for col = 0, math.floor(totalX / 50) do
-		local x = x0 + col * 50
-		Props.lamp(decor, Vector3.new(x, 0, z1 - 2), neon)
-		Props.lamp(decor, Vector3.new(x, 0, z0 + 2), neon)
+	local flat = { CanCollide = false, CastShadow = false, CanTouch = false }
+	for _, side in { -1, 1 } do
+		Props.part(decor, "Bordillo", Enum.PartType.Block, Vector3.new(len, 0.2, 0.6), CFrame.new(len / 2, 0.1, side * (ROAD_HALF - 0.3)), neon, M.Neon, flat)
 	end
+	for x = 8, len - 8, 20 do
+		Props.part(decor, "LineaCentral", Enum.PartType.Block, Vector3.new(8, 0.12, 0.6), CFrame.new(x, 0.08, 0), Color3.new(1, 1, 1), M.SmoothPlastic, flat)
+	end
+	-- Farolas en las aceras, entre parcelas
+	for k = 1, Config.Plot.PerSide do
+		local x = k * Config.Plot.CellSize
+		for _, side in { -1, 1 } do
+			Props.lamp(decor, Vector3.new(x, 0, side * (walk - 1)), neon)
+		end
+	end
+	-- Setos y flores al fondo de las parcelas
 	for x = x0 + 5, x1 - 5, 7 do
-		Props.bush(decor, Vector3.new(x, 0, z0 + 7), rng, rgb(70, 124, 74))
+		for _, side in { -1, 1 } do
+			Props.bush(decor, Vector3.new(x, 0, side * (zExt - 4)), rng, rgb(70, 124, 74))
+		end
 	end
-	for _ = 1, 14 do
-		Props.flower(decor, Vector3.new(rng:NextNumber(x0 + 4, x1 - 4), 0, z0 + rng:NextNumber(10, 16)), rng)
+	for _ = 1, 20 do
+		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(zExt - 14, zExt - 6)
+		Props.flower(decor, Vector3.new(rng:NextNumber(x0 + 4, x1 - 4), 0, z), rng)
 	end
+	-- Arco de la Base al inicio del camino
+	local theme = { Pillar = rgb(235, 235, 245), PillarMaterial = M.Marble, Trim = neon }
+	Props.arch(decor, CFrame.lookAt(Vector3.new(2, 0, 0), Vector3.new(100, 0, 0)), "BASE", "Tu parcela está a los lados del camino", theme, rgb(90, 150, 230), rgb(30, 50, 110), Config.World.RoadWidth + 6)
 end
 
 return WorldBuilder

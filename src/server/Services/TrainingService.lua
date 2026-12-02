@@ -21,35 +21,20 @@ local statsChanged = Remotes.getEvent("StatsChanged")
 
 local lastTrain = {} -- [Player] = os.clock() del último entrenamiento válido
 
--- Multiplicador de la máquina actual (1 si el id no existe)
-function TrainingService.getMachineMultiplier(data): number
-	local machine = Config.MachineById[data.CurrentMachine]
-	return machine and machine.Multiplier or 1
-end
-
 -- Multiplicador por rebirth: 1 + bonus * rebirths
 function TrainingService.getRebirthMultiplier(data): number
 	return 1 + Config.Rebirth.StrengthBonusPerRebirth * data.Rebirths
 end
 
--- Multiplicador de la máquina personal de la parcela: solo cuenta mientras el jugador está dentro de SU parcela.
--- PlotService registra el comprobador de posición (evita que TrainingService dependa de PlotService).
-local plotChecker = nil
-function TrainingService.setPlotChecker(fn)
-	plotChecker = fn
+-- Multiplicador de la máquina personal de la parcela (la única máquina del juego): se aplica SIEMPRE, en cualquier
+-- parte del mapa (nivel 0 = x1).
+function TrainingService.getPlotMachineMultiplier(data): number
+	return Config.getPlotMachineMultiplier(data.PlotMachineLevel or 0)
 end
 
-function TrainingService.getPlotMachineMultiplier(player, data): number
-	if (data.PlotMachineLevel or 0) > 0 and plotChecker and plotChecker(player) then
-		return Config.getPlotMachineMultiplier(data.PlotMachineLevel)
-	end
-	return 1
-end
-
--- Multiplicador total de fuerza (punto único de extensión: rebirth, boosts, etc.)
+-- Multiplicador total de fuerza = rebirth x máquina personal x boosts (punto único de extensión)
 function TrainingService.getStrengthMultiplier(player, data): number
-	local mult = TrainingService.getRebirthMultiplier(data) * TrainingService.getMachineMultiplier(data)
-		* TrainingService.getPlotMachineMultiplier(player, data)
+	local mult = TrainingService.getRebirthMultiplier(data) * TrainingService.getPlotMachineMultiplier(data)
 	if BoostService.isActive(player, "StrengthX2") then
 		mult *= Config.Boosts.StrengthX2.Multiplier
 	end

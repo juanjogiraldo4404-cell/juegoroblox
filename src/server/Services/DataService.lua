@@ -12,7 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local DataService = {}
 
-local CURRENT_VERSION = 8
+local CURRENT_VERSION = 9
 
 local function defaultBoosts()
 	local boosts = {}
@@ -34,15 +34,13 @@ local function defaultProfile()
 		BossesDefeated = {}, -- { [zoneId] = true } jefes derrotados (requisito de rebirth)
 		Boosts = defaultBoosts(), -- { [nombre] = segundos restantes } (solo descuenta con el jugador conectado)
 		DiscoveredZones = { [Config.DefaultZoneId] = true }, -- se descubren al derrotar al jefe de la anterior
-		UnlockedMachines = { [Config.DefaultMachineId] = true },
-		CurrentMachine = Config.DefaultMachineId,
 		-- Fase 6-7
 		ProcessedReceipts = {}, -- últimos PurchaseId (texto) de Developer Products ya concedidos (idempotencia)
 		Settings = { AutoTrain = false }, -- AutoTrain solo se respeta con el pase
 		MaxStrength = 0, -- mayor Fuerza alcanzada (no se pierde al hacer rebirth); clasificación
 		Daily = { Streak = 0, LastClaim = 0 }, -- Streak = último día (1-7) cobrado; LastClaim = os.time() del cobro
 		RedeemedCodes = {}, -- { [CODIGO] = true }
-		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela (se reinicia con el rebirth)
+		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela, la única máquina (se reinicia con el rebirth)
 		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}
 end
@@ -59,11 +57,9 @@ local migrations = {
 		end
 		data.Boosts = boosts
 	end,
-	-- v2 -> v3: zonas y máquinas
+	-- v2 -> v3: zonas (las máquinas de zona ya no existen; las limpia la migración 8 -> 9)
 	[2] = function(data)
 		data.UnlockedZones = { [Config.DefaultZoneId] = true }
-		data.UnlockedMachines = { [Config.DefaultMachineId] = true }
-		data.CurrentMachine = Config.DefaultMachineId
 	end,
 	-- v3 -> v4: UnlockedZones pasa a DiscoveredZones; inventario y parcela garantizados
 	[3] = function(data)
@@ -104,6 +100,12 @@ local migrations = {
 	[7] = function(data)
 		data.PlotMachineLevel = data.PlotMachineLevel or 0
 	end,
+	-- v8 -> v9: se eliminan las máquinas de las zonas (solo queda la máquina personal de la parcela)
+	[8] = function(data)
+		data.UnlockedMachines = nil
+		data.CurrentMachine = nil
+		data.PlotMachineLevel = math.clamp(math.floor(data.PlotMachineLevel or 0), 0, Config.PlotMachine.MaxLevel)
+	end,
 }
 
 local store = nil
@@ -139,6 +141,8 @@ local function migrate(data)
 		data.Version += 1
 	end
 	reconcile(data, defaultProfile())
+	data.UnlockedMachines = nil -- campos obsoletos (perfiles ya en v9 con restos): se ignoran y se limpian
+	data.CurrentMachine = nil
 	return data
 end
 

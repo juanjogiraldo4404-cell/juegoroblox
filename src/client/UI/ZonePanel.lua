@@ -1,12 +1,10 @@
 --!nonstrict
--- Panel de zonas (botón "Zonas"): teletransporte a zonas descubiertas (se descubren al derrotar al jefe anterior). También actualiza
--- localmente el texto de los ProximityPrompt de las máquinas ("Usar" / "Comprar").
+-- Panel de zonas (botón "Zonas"): teletransporte a zonas descubiertas (se descubren al derrotar al jefe anterior)
+-- y botón "Mi parcela". Las zonas ya no tienen máquinas: la única es la de tu parcela.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
-local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local PanelKit = require(script.Parent.PanelKit)
 local SideBar = require(script.Parent.SideBar)
@@ -16,32 +14,8 @@ local ZonePanel = {}
 
 local state = {
 	DiscoveredZones = { [Config.DefaultZoneId] = true },
-	UnlockedMachines = { [Config.DefaultMachineId] = true },
-	CurrentMachine = Config.DefaultMachineId,
 }
-local panel, list, machineLabel
-
-local function updatePrompts()
-	local zones = Workspace:FindFirstChild("Zones")
-	if not zones then
-		return
-	end
-	for _, prompt in zones:GetDescendants() do
-		if prompt:IsA("ProximityPrompt") then
-			local machine = Config.MachineById[prompt:GetAttribute("MachineId")]
-			if machine then
-				prompt.ObjectText = ("%s (x%s)"):format(machine.Name, NumberFormat.format(machine.Multiplier))
-				if state.CurrentMachine == machine.Id then
-					prompt.ActionText = "En uso"
-				elseif state.UnlockedMachines[machine.Id] then
-					prompt.ActionText = "Usar"
-				else
-					prompt.ActionText = "Comprar (" .. NumberFormat.format(machine.Cost) .. " monedas)"
-				end
-			end
-		end
-	end
-end
+local panel, list, hintLabel
 
 local function rebuildList()
 	for _, child in list:GetChildren() do
@@ -49,9 +23,6 @@ local function rebuildList()
 			child:Destroy()
 		end
 	end
-
-	local current = Config.MachineById[state.CurrentMachine]
-	machineLabel.Text = current and ("Máquina: %s (x%s)"):format(current.Name, NumberFormat.format(current.Multiplier)) or ""
 
 	for index, zone in Config.Zones do
 		local unlocked = state.DiscoveredZones[zone.Id] == true
@@ -128,7 +99,6 @@ local function onState(newState)
 	end
 	state = newState
 	rebuildList()
-	updatePrompts()
 end
 
 function ZonePanel.init(gui: ScreenGui)
@@ -143,15 +113,16 @@ function ZonePanel.init(gui: ScreenGui)
 	panel.Parent = gui
 	PanelKit.decorate(panel, "Zonas", Theme.Palette.Blue)
 
-	machineLabel = Instance.new("TextLabel")
-	machineLabel.Position = UDim2.fromOffset(12, 50)
-	machineLabel.Size = UDim2.new(1, -150, 0, 22)
-	machineLabel.BackgroundTransparency = 1
-	machineLabel.TextXAlignment = Enum.TextXAlignment.Left
-	machineLabel.TextColor3 = Color3.fromRGB(255, 220, 80)
-	machineLabel.Font = Enum.Font.Gotham
-	machineLabel.TextSize = 16
-	machineLabel.Parent = panel
+	hintLabel = Instance.new("TextLabel")
+	hintLabel.Position = UDim2.fromOffset(12, 50)
+	hintLabel.Size = UDim2.new(1, -150, 0, 22)
+	hintLabel.BackgroundTransparency = 1
+	hintLabel.TextXAlignment = Enum.TextXAlignment.Left
+	hintLabel.TextColor3 = Color3.fromRGB(255, 220, 80)
+	hintLabel.Font = Enum.Font.Gotham
+	hintLabel.TextSize = 14
+	hintLabel.Text = "El camino recto lleva a todas las zonas"
+	hintLabel.Parent = panel
 
 	local plotButton = Instance.new("TextButton")
 	plotButton.Name = "PlotButton"
@@ -190,12 +161,6 @@ function ZonePanel.init(gui: ScreenGui)
 
 	Remotes.getEvent("ZoneStateChanged").OnClientEvent:Connect(onState)
 	rebuildList()
-
-	-- Workspace.Zones lo crea el servidor; actualizar prompts cuando esté disponible
-	task.spawn(function()
-		Workspace:WaitForChild("Zones")
-		updatePrompts()
-	end)
 end
 
 return ZonePanel
