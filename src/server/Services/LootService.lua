@@ -49,13 +49,14 @@ function LootService.grant(player, zoneId: string)
 		Rarity = rarity,
 		ZoneId = zoneId,
 	}
-	local placed = IncomeService.addItem(player, item)
+	local placed, soldFor = IncomeService.addItem(player, item)
 	lootCinematic:FireClient(player, {
 		Uid = item.Uid,
 		ItemId = item.ItemId,
 		Rarity = rarity,
 		ZoneId = zoneId,
 		Placed = placed,
+		SoldFor = soldFor, -- número si se auto-vendió
 	})
 	if Config.Rarities[rarity].CinematicLevel >= 2 then -- Épico o superior (misiones)
 		Events.progress(player, "Epic", 1)

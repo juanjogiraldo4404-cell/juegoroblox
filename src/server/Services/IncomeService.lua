@@ -111,6 +111,7 @@ function IncomeService.push(player)
 			PlotItems = data.PlotItems,
 			Slots = IncomeService.getSlots(player, data),
 			IncomePerSecond = IncomeService.getIncomePerSecond(player, data),
+			AutoSell = data.Settings and data.Settings.AutoSell or {},
 		})
 	end
 end
@@ -184,16 +185,29 @@ function IncomeService.enforceInventoryCap(player, data, keepUid: string?)
 end
 
 -- Añade un objeto al inventario (no se coloca solo). Devuelve false (nunca queda colocado).
-function IncomeService.addItem(player, item): boolean
+-- Rarezas que se pueden auto-vender (el Secreto nunca, para no perderlo por error)
+local AUTO_SELLABLE = { Comun = true, Raro = true, Epico = true, Legendario = true, Mitico = true }
+IncomeService.AutoSellable = AUTO_SELLABLE
+
+-- Devuelve (colocado: false, vendidoPor: number?) — vendidoPor si se auto-vendió
+function IncomeService.addItem(player, item): (boolean, number?)
 	local data = DataService.get(player)
 	if not data then
 		return false
 	end
-	-- El loot va SIEMPRE al inventario: el jugador decide qué colocar en su parcela (panel de inventario)
+	-- Auto-vender: si el jugador marcó esta rareza, se vende al instante y no entra al inventario
+	local autoSell = data.Settings and data.Settings.AutoSell
+	if autoSell and autoSell[item.Rarity] and AUTO_SELLABLE[item.Rarity] then
+		local price = itemIncome(item) * Config.SellSeconds
+		data.Coins += price
+		TrainingService.syncStats(player)
+		return false, price
+	end
+	-- El loot va al inventario: el jugador decide qué colocar en su parcela (panel de inventario)
 	data.Inventory[item.Uid] = item
 	IncomeService.enforceInventoryCap(player, data, item.Uid)
 	IncomeService.push(player)
-	return false
+	return false, nil
 end
 
 -- Limpia datos corruptos: Uid colocados inexistentes/duplicados o por encima de los espacios.
@@ -311,7 +325,17 @@ local function onAction(player, action, uid)
 	end
 	lastAction[player] = now
 
-	if action == "PlaceBest" then
+	if action == "ToggleAutoSell" then
+		local data = DataService.get(player)
+		if not data or not AUTO_SELLABLE[uid] then
+			return
+		end
+		data.Settings = data.Settings or {}
+		data.Settings.AutoSell = data.Settings.AutoSell or {}
+		local on = not data.Settings.AutoSell[uid]
+		data.Settings.AutoSell[uid] = if on then true else nil
+		IncomeService.push(player)
+	elseif action == "PlaceBest" then
 		if TradeLock.isLocked(player) then
 			notifyRemote:FireClient(player, { Text = "No puedes cambiar la parcela durante un intercambio", Kind = "Error" })
 			return

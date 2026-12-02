@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Toast = require(script.Parent.UI.Toast)
 local Sfx = require(script.Parent.Sfx)
@@ -672,7 +673,9 @@ end
 local function showToast(item)
 	local def = Config.ItemById[item.ItemId]
 	local rarity = Config.Rarities[item.Rarity]
-	local where = if item.Placed then "colocado en tu parcela" else "guardado en tu inventario"
+	local where = if type(item.SoldFor) == "number" then ("auto-vendido por $%s"):format(NumberFormat.format(item.SoldFor))
+		elseif item.Placed then "colocado en tu parcela"
+		else "guardado en tu inventario"
 	Toast.show(("%s: %s (%s)"):format(rarity.DisplayName, def.Name, where), "Info", rarity.Color)
 end
 

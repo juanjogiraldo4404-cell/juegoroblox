@@ -15,6 +15,18 @@ local InventoryPanel = {}
 
 local state = { Inventory = {}, PlotItems = {}, Slots = Config.Plot.BaseSlots, IncomePerSecond = 0 }
 local panel, list, incomeText
+local autoPopup
+local autoToggles = {} -- [rarityId] = { Button, Name }
+
+-- Pinta los interruptores de auto-vender según state.AutoSell
+local function refreshAutoSell()
+	local selected = state.AutoSell or {}
+	for rarityId, toggle in autoToggles do
+		local on = selected[rarityId] == true
+		toggle.Button.Text = (if on then "✅  " else "⬜  ") .. toggle.Name
+		toggle.Button.BackgroundColor3 = if on then Color3.fromRGB(60, 110, 70) else Color3.fromRGB(55, 55, 66)
+	end
+end
 local onIncome
 
 local function sortedItems(uids: { string })
@@ -196,6 +208,7 @@ local function onChanged(payload)
 	if onIncome then
 		onIncome(state.IncomePerSecond)
 	end
+	refreshAutoSell()
 	queueRebuild()
 end
 
@@ -227,7 +240,7 @@ function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	-- Botón "Colocar mejores": llena la parcela con los objetos que más dinero dan (el servidor decide)
 	local best = Instance.new("TextButton")
 	best.AnchorPoint = Vector2.new(1, 0)
-	best.Position = UDim2.new(1, -12, 0, 46)
+	best.Position = UDim2.new(1, -12, 0, 76)
 	best.Size = UDim2.fromOffset(150, 30)
 	best.BackgroundColor3 = Color3.fromRGB(50, 170, 90)
 	best.TextColor3 = Color3.new(1, 1, 1)
@@ -243,11 +256,108 @@ function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	best.Activated:Connect(function()
 		Remotes.getEvent("InventoryAction"):FireServer("PlaceBest", "")
 	end)
-	incomeText.Size = UDim2.new(1, -180, 0, 22)
+	incomeText.Size = UDim2.new(1, -24, 0, 22)
+
+	-- Botón "Auto-vender": ventana con un interruptor por rareza (lo marcado se vende solo al ganarlo)
+	local auto = Instance.new("TextButton")
+	auto.AnchorPoint = Vector2.new(1, 0)
+	auto.Position = UDim2.new(1, -170, 0, 76)
+	auto.Size = UDim2.fromOffset(150, 30)
+	auto.BackgroundColor3 = Color3.fromRGB(200, 120, 30)
+	auto.TextColor3 = Color3.new(1, 1, 1)
+	auto.Font = Enum.Font.FredokaOne
+	auto.TextSize = 16
+	auto.Text = "♻️ Auto-vender"
+	auto.Parent = panel
+	Instance.new("UICorner").Parent = auto
+	local autoStroke = Instance.new("UIStroke")
+	autoStroke.Thickness = 2
+	autoStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	autoStroke.Parent = auto
+
+	autoPopup = Instance.new("Frame")
+	autoPopup.Name = "AutoSell"
+	autoPopup.AnchorPoint = Vector2.new(0.5, 0.5)
+	autoPopup.Position = UDim2.fromScale(0.5, 0.5)
+	autoPopup.Size = UDim2.fromOffset(320, 330)
+	autoPopup.BackgroundColor3 = Color3.fromRGB(35, 35, 44)
+	autoPopup.Visible = false
+	autoPopup.ZIndex = 20
+	autoPopup.Parent = panel
+	Instance.new("UICorner").Parent = autoPopup
+	local popStroke = Instance.new("UIStroke")
+	popStroke.Thickness = 3
+	popStroke.Parent = autoPopup
+	local title = Instance.new("TextLabel")
+	title.Size = UDim2.new(1, -50, 0, 34)
+	title.Position = UDim2.fromOffset(12, 8)
+	title.BackgroundTransparency = 1
+	title.TextXAlignment = Enum.TextXAlignment.Left
+	title.Font = Enum.Font.FredokaOne
+	title.TextSize = 22
+	title.TextColor3 = Color3.fromRGB(255, 220, 80)
+	title.Text = "♻️ Auto-vender"
+	title.ZIndex = 21
+	title.Parent = autoPopup
+	local hint = Instance.new("TextLabel")
+	hint.Size = UDim2.new(1, -24, 0, 30)
+	hint.Position = UDim2.fromOffset(12, 40)
+	hint.BackgroundTransparency = 1
+	hint.TextXAlignment = Enum.TextXAlignment.Left
+	hint.TextWrapped = true
+	hint.Font = Enum.Font.Gotham
+	hint.TextSize = 13
+	hint.TextColor3 = Color3.fromRGB(200, 200, 210)
+	hint.Text = "Lo que marques se vende solo al ganarlo (el Secreto nunca)."
+	hint.ZIndex = 21
+	hint.Parent = autoPopup
+	local close = Instance.new("TextButton")
+	close.AnchorPoint = Vector2.new(1, 0)
+	close.Position = UDim2.new(1, -8, 0, 8)
+	close.Size = UDim2.fromOffset(32, 32)
+	close.BackgroundColor3 = Color3.fromRGB(210, 60, 60)
+	close.TextColor3 = Color3.new(1, 1, 1)
+	close.Font = Enum.Font.FredokaOne
+	close.TextSize = 18
+	close.Text = "X"
+	close.ZIndex = 21
+	close.Parent = autoPopup
+	Instance.new("UICorner").Parent = close
+	close.Activated:Connect(function()
+		autoPopup.Visible = false
+	end)
+	for i, rarityId in Config.Rarities.Order do
+		if rarityId ~= "Secreto" then
+			local rarity = Config.Rarities[rarityId]
+			local toggle = Instance.new("TextButton")
+			toggle.Position = UDim2.fromOffset(12, 76 + (i - 1) * 48)
+			toggle.Size = UDim2.new(1, -24, 0, 40)
+			toggle.BackgroundColor3 = Color3.fromRGB(55, 55, 66)
+			toggle.TextXAlignment = Enum.TextXAlignment.Left
+			toggle.Font = Enum.Font.FredokaOne
+			toggle.TextSize = 18
+			toggle.TextColor3 = rarity.UiColor
+			toggle.ZIndex = 21
+			toggle.AutoButtonColor = true
+			toggle.Parent = autoPopup
+			Instance.new("UICorner").Parent = toggle
+			local pad = Instance.new("UIPadding")
+			pad.PaddingLeft = UDim.new(0, 12)
+			pad.Parent = toggle
+			autoToggles[rarityId] = { Button = toggle, Name = rarity.DisplayName }
+			toggle.Activated:Connect(function()
+				Remotes.getEvent("InventoryAction"):FireServer("ToggleAutoSell", rarityId)
+			end)
+		end
+	end
+	auto.Activated:Connect(function()
+		autoPopup.Visible = not autoPopup.Visible
+		refreshAutoSell()
+	end)
 
 	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 82)
-	list.Size = UDim2.new(1, -24, 1, -94)
+	list.Position = UDim2.fromOffset(12, 114)
+	list.Size = UDim2.new(1, -24, 1, -126)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 6
