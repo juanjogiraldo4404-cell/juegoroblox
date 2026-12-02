@@ -163,6 +163,9 @@ end
 
 -- Carga con reintentos y toma del lock. Devuelve data o nil.
 local function loadData(player)
+	if not store then
+		return nil -- DataStore no disponible (Studio sin API / lugar sin publicar)
+	end
 	for attempt = 1, Config.Data.LoadRetries do
 		local ok, result = pcall(function()
 			return store:UpdateAsync(keyFor(player), function(old)
@@ -179,6 +182,10 @@ local function loadData(player)
 		end
 		if not ok then
 			warn(("[DataService] Error cargando %s (intento %d): %s"):format(player.Name, attempt, tostring(result)))
+			local msg = tostring(result)
+			if RunService:IsStudio() and (msg:find("StudioAccessToApisNotAllowed") or msg:find("publish") or msg:find("API")) then
+				return nil -- en Studio sin acceso a la API no tiene sentido reintentar: perfil temporal al instante
+			end
 		else
 			warn(("[DataService] %s tiene sesión activa en otro servidor (intento %d)"):format(player.Name, attempt))
 		end
@@ -190,7 +197,7 @@ end
 -- Guarda y, opcionalmente, libera el lock. Devuelve true si se guardó.
 local function saveData(player, release: boolean): boolean
 	local data = profiles[player]
-	if not data or not canSave[player] then
+	if not store or not data or not canSave[player] then
 		return false
 	end
 	local snapshot = deepCopy(data)
@@ -254,7 +261,14 @@ function DataService.saveNow(player): boolean
 end
 
 function DataService.init()
-	store = DataStoreService:GetDataStore(Config.Data.StoreName)
+	local okStore, result = pcall(function()
+		return DataStoreService:GetDataStore(Config.Data.StoreName)
+	end)
+	if okStore then
+		store = result
+	else
+		warn("[DataService] DataStore no disponible: " .. tostring(result))
+	end
 
 	Players.PlayerAdded:Connect(onPlayerAdded)
 	Players.PlayerRemoving:Connect(onPlayerRemoving)

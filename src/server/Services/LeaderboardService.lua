@@ -223,7 +223,12 @@ end
 
 function LeaderboardService.init()
 	for _, def in Config.Leaderboards.Boards do
-		stores[def.Id] = DataStoreService:GetOrderedDataStore(def.StoreName)
+		local ok, store = pcall(function()
+			return DataStoreService:GetOrderedDataStore(def.StoreName)
+		end)
+		if ok then
+			stores[def.Id] = store
+		end
 	end
 	buildBoards()
 	task.spawn(function()

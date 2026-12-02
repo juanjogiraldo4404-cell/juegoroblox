@@ -148,6 +148,10 @@ local function onDefeated(boss)
 	local def, zone = boss.Def, boss.Zone
 	local model = boss.Model
 	model:SetAttribute("Alive", false)
+	-- La reaparición se programa lo primero: aunque falle algo al repartir el botín, el jefe siempre vuelve
+	task.delay(def.RespawnSeconds, function()
+		spawnBoss(boss)
+	end)
 
 	-- Elegibles: >= LootDamageShare del daño total; si nadie llega, el que más daño hizo
 	local threshold = boss.MaxHealth * combat.LootDamageShare
@@ -182,20 +186,25 @@ local function onDefeated(boss)
 	for _, player in eligible do
 		local data = DataService.get(player)
 		if data then
-			notify(player, "Derrotaste a " .. def.Name, "Success")
-			Events.progress(player, "Boss", 1)
-			local item = LootService.grant(player, zone.Id)
-			RebirthService.markBossDefeated(player, zone.Id)
-			if item and item.Rarity == "Secreto" then -- solo el Secreto se anuncia a todo el servidor
-				local itemDef = Config.ItemById[item.ItemId]
-				local rarityInfo = Config.Rarities[item.Rarity]
-				announceRemote:FireAllClients({
-					Text = ("%s obtuvo %s [%s] de %s"):format(player.DisplayName, itemDef.Name, rarityInfo.DisplayName, def.Name),
-					Rarity = item.Rarity,
-				})
-			end
-			if nextZone then
-				ZoneService.discoverZone(player, nextZone.Id)
+			local okLoot, lootErr = pcall(function()
+				notify(player, "Derrotaste a " .. def.Name, "Success")
+				Events.progress(player, "Boss", 1)
+				local item = LootService.grant(player, zone.Id)
+				RebirthService.markBossDefeated(player, zone.Id)
+				if item and item.Rarity == "Secreto" then -- solo el Secreto se anuncia a todo el servidor
+					local itemDef = Config.ItemById[item.ItemId]
+					local rarityInfo = Config.Rarities[item.Rarity]
+					announceRemote:FireAllClients({
+						Text = ("%s obtuvo %s [%s] de %s"):format(player.DisplayName, itemDef.Name, rarityInfo.DisplayName, def.Name),
+						Rarity = item.Rarity,
+					})
+				end
+				if nextZone then
+					ZoneService.discoverZone(player, nextZone.Id)
+				end
+			end)
+			if not okLoot then
+				warn(("[BossService] Error dando el botín de %s a %s: %s"):format(def.Name, player.Name, tostring(lootErr)))
 			end
 		end
 	end
@@ -209,9 +218,6 @@ local function onDefeated(boss)
 	end
 	task.delay(0.7, function()
 		model:Destroy()
-	end)
-	task.delay(def.RespawnSeconds, function()
-		spawnBoss(boss)
 	end)
 end
 
@@ -280,9 +286,11 @@ local function bossStep()
 			for _, player in Players:GetPlayers() do
 				local root = getRoot(player)
 				if root and BossRange.distance(root.Position, boss.Hitbox) <= combat.AggroRange then
-					local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
-					humanoid:TakeDamage(boss.Def.Damage)
-					hitAny = true
+					local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+					if humanoid and humanoid.Health > 0 then
+						humanoid:TakeDamage(boss.Def.Damage)
+						hitAny = true
+					end
 				end
 			end
 			if hitAny then

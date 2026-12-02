@@ -1,5 +1,5 @@
 --!nonstrict
--- Zonas: genera el mapa en línea recta con Terrain (WorldBuilder) si no existe Workspace.Zones y gestiona el
+-- Zonas: genera el mapa en línea recta con Parts (WorldBuilder) si no existe Workspace.Zones y gestiona el
 -- teletransporte a zonas descubiertas. Las zonas son de libre recorrido (sin barreras) y no tienen máquinas
 -- (la única es la personal de la parcela, ver PlotService). Todo autoritativo en el servidor.
 --
@@ -128,7 +128,7 @@ function ZoneService.init()
 			buildZone(index, zonesRoot)
 		end
 		WorldBuilder.buildTransitions()
-		WorldBuilder.buildBoundary(zonesRoot) -- cordillera de Terrain y paredes invisibles alrededor de todo el mapa
+		WorldBuilder.buildBoundary(zonesRoot) -- pared lisa de un color alrededor de todo el mapa
 		if not Workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
 			WorldBuilder.buildFallbackSpawn(zonesRoot) -- solo respaldo (PlotService lo activa si no hay parcela libre)
 		end

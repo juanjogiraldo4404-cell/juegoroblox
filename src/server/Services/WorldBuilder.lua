@@ -10,8 +10,7 @@
 -- intenso, Volcán rojo/naranja con lava Neon, Glaciar celeste/blanco, Cielo lila/rosa pastel y Espacio morado con neón.
 -- Las parcelas (PlotService) tienen cada una su color pastel. La decoración (WorldProps) es cartoon: árboles de bolas,
 -- flores, rocas redondeadas claras, todo SmoothPlastic sin texturas realistas.
--- Lo ÚNICO que usa Terrain son las montañas que rodean el mapa (WorldBuilder.buildBoundary): bolas lisas con colores
--- brillantes (Terrain:SetMaterialColor) y cimas blancas redondeadas.
+-- No se usa Terrain: el mapa lo rodea una pared lisa de un solo color (WorldBuilder.buildBoundary).
 -- Rendimiento: todo anclado, decoración pequeña sin sombra y follaje sin colisión; cantidades moderadas.
 --
 -- Suelo jugable de cada zona en y = 0 (las colinas interiores solo en los bordes |z| > 34). Capas para evitar z-fighting:
@@ -89,36 +88,21 @@ local function cylinder(x: number, y: number, z: number, height: number, r: numb
 	return solid("Disco", Enum.PartType.Cylinder, Vector3.new(height, r * 2, r * 2), CFrame.new(x, y, z) * CFrame.Angles(0, 0, math.rad(90)), color, material, { CastShadow = false })
 end
 
--- Bola de Terrain (solo para las montañas del límite, con material de Terrain recoloreado en paintTerrain)
-local function tball(x: number, y: number, z: number, r: number, material: Enum.Material)
-	terrain:FillBall(Vector3.new(x, y, z), r, material)
-end
-
 local function snap(v: number): number
 	return math.floor(v / 4 + 0.5) * 4
 end
 
 -- Mancha de color sobre el suelo. Cada mancha sube 0.01 respecto a la anterior (ciclo de 8) para que dos manchas que se
 -- solapen no hagan z-fighting; todas quedan por debajo del camino (0.15) y de las arenas (0.1-0.12).
+-- Suelo de UN SOLO color: las manchas de color liso se omiten; solo quedan las de material especial (lava Neon).
 local patchCount = 0
 local function patch(x: number, z: number, sx: number, sz: number, color: Color3, material: Enum.Material?)
+	if material == nil then
+		return nil
+	end
 	patchCount += 1
 	local x0, z0 = snap(x - sx / 2), snap(z - sz / 2)
 	return fillBox(x0, x0 + sx, -0.4, 0.02 + (patchCount % 8) * 0.01, z0, z0 + sz, color, material, { CastShadow = false, CanCollide = false })
-end
-
--- Colores de los materiales de Terrain, que ya solo se usa en las montañas: materiales lisos con colores brillantes
-local function paintTerrain()
-	local colors = {
-		[M.Grass] = rgb(108, 214, 82), [M.LeafyGrass] = rgb(44, 168, 96), [M.Sand] = rgb(255, 226, 130),
-		[M.Sandstone] = rgb(255, 196, 100), [M.Mud] = rgb(255, 98, 80), [M.Ground] = rgb(255, 150, 60),
-		[M.Snow] = rgb(255, 255, 255), [M.Glacier] = rgb(140, 224, 255), [M.Ice] = rgb(180, 238, 255),
-		[M.Limestone] = rgb(255, 184, 226), [M.Salt] = rgb(208, 176, 255),
-		[M.Asphalt] = rgb(98, 66, 200), [M.Slate] = rgb(66, 110, 235), [M.Rock] = rgb(222, 226, 240),
-	}
-	for material, color in colors do
-		terrain:SetMaterialColor(material, color)
-	end
 end
 
 -- ---------------------------------------------------------------------------
@@ -612,15 +596,9 @@ end
 -- API
 -- ---------------------------------------------------------------------------
 
-local painted = false
-
 -- Genera el tramo de la zona `index` dentro de `folder` (Workspace.Zones/<Id>). Crea Platform (invisible), Start y
 -- BossSpawn (centro de la arena del jefe), contrato de ZoneService/BossService.
 function WorldBuilder.populateZone(index: number, folder: Folder)
-	if not painted then
-		painted = true
-		paintTerrain()
-	end
 	local ctx = newContext(index, folder)
 	GROUND[ctx.Zone.Id](ctx)
 	buildPath(ctx)
@@ -655,262 +633,50 @@ function WorldBuilder.buildTransitions()
 	end
 end
 
--- Cordillera continua que rodea TODO el mapa (Base + zonas) y paredes invisibles. Se llama una vez, tras generar las
--- zonas. La zona jugable es x in [BOUNDS.XMin, BOUNDS.XMax], |z| <= 100. Tres filas de Terrain liso (colores brillantes):
---   * picos altos al fondo (r 100-135, a veces con segunda cumbre y cima blanca redondeada; humo y lava en el Volcán,
---     cristales Neon en el Espacio),
---   * fila media (r 55-80) con rocas claras asomando,
---   * colinas bajas delanteras (r 14-26) con árboles y rocas cartoon.
--- Cada montaña lleva franjas de color: falda de pasto/pie de monte (mt[4]), ladera (mt[1]/mt[2]), roca clara y cima.
--- En la Base hay 2 cascadas (Parts Neon finos + charca con espuma) en la fila media. Lo de delante nunca pasa de |z| = 92
--- (las parcelas llegan a 84 y el camino a 20); las paredes invisibles quedan en |z| = 96.
-local BOUNDS_Z = 100
-local WALL_Z = 96 -- las paredes invisibles quedan algo dentro del pasto, antes de cualquier voladizo
+-- Límite del mapa: una PARED lisa de un solo color (Config.World.WallColor) que rodea TODO el mapa (Base + zonas), sin
+-- Terrain ni montañas realistas. La zona jugable es x in [xMin, xMax], |z| <= WALL_Z. La pared visible es sólida y
+-- encima lleva una pared invisible muy alta para que nadie la salte. Pocas Parts grandes = mapa ligero y nítido.
+local WALL_Z = 96 -- cara interior de la pared (las parcelas llegan a |z| = 84 y el camino a 20)
 
 function WorldBuilder.buildBoundary(parent: Instance)
-	local rng = Random.new(SEED + 777)
+	terrain:Clear() -- por si el lugar guardaba Terrain de versiones anteriores (montañas)
 	local xMin = -40
 	local xMax = Config.getZoneX0(#Config.Zones + 1) + 60 -- incluye la isla final del Espacio
-	local decor = Instance.new("Folder")
-	decor.Name = "MontanasDecor"
-	decor.Parent = parent
-	local DECO = { CanCollide = false, CastShadow = false, CanTouch = false, CanQuery = false }
-	local BALL, BLOCK, CYL = Enum.PartType.Ball, Enum.PartType.Block, Enum.PartType.Cylinder
-	local ROCK_COLOR = rgb(222, 226, 240)
-
-	local function zoneId(x: number): string
-		if x < Config.World.BaseLength then
-			return "Base"
-		end
-		return Config.Zones[Config.getZoneIndexAtX(x)].Id
-	end
-
-	-- Materiales de Terrain (recoloreados en paintTerrain) según la X del tramo:
-	-- { ladera A, ladera B, cima baja, falda / pie de monte, cima redondeada }
-	local function mats(x: number)
-		local id = zoneId(x)
-		if id == "Base" then
-			return { M.LeafyGrass, M.LeafyGrass, M.Snow, M.Grass, M.Snow }
-		elseif id == "Playa" then
-			return { M.Sandstone, M.Sand, M.Snow, M.Grass, M.Snow }
-		elseif id == "Selva" then
-			return { M.LeafyGrass, M.Grass, M.Snow, M.Grass, M.Snow }
-		elseif id == "Volcan" then
-			return { M.Mud, M.Ground, M.Sandstone, M.Ground, M.Sandstone }
-		elseif id == "Glaciar" then
-			return { M.Glacier, M.Ice, M.Snow, M.Snow, M.Snow }
-		elseif id == "Cielo" then
-			return { M.Limestone, M.Salt, M.Snow, M.Salt, M.Snow }
-		end
-		return { M.Asphalt, M.Slate, M.Salt, M.Asphalt, M.Salt }
-	end
-
-	local function pick(a, b)
-		return if rng:NextNumber() < 0.5 then a else b
-	end
-
-	local function plain(model: Instance)
-		for _, d in model:GetDescendants() do
-			if d:IsA("BasePart") then
-				d.CanCollide = false
-				d.CanTouch = false
-				d.CanQuery = false
-				d.CastShadow = false
-			end
-		end
-	end
-
-	-- Cascada de Parts Neon por la ladera de una montaña media + charca circular con espuma blanca al pie
-	local function waterfall(cx: number, cy: number, cz: number, r: number, nx: number, nz: number)
-		local folder = Instance.new("Folder")
-		folder.Name = "Cascada"
-		folder.Parent = decor
-		local rr = r + 1.4
-		local pts = {}
-		for _, deg in { 58, 46, 34, 22, 10, -2, -6 } do
-			local a = math.rad(deg)
-			pts[#pts + 1] = Vector3.new(cx - nx * rr * math.cos(a), math.max(cy + rr * math.sin(a), 0.4), cz - nz * rr * math.cos(a))
-		end
-		for i = 1, #pts - 1 do
-			local a, b = pts[i], pts[i + 1]
-			local len = (b - a).Magnitude
-			local cf = CFrame.lookAt((a + b) / 2, b)
-			Props.part(folder, "Agua", BLOCK, Vector3.new(5.5, 0.6, len + 0.4), cf, rgb(130, 215, 255), M.Neon, table.clone(DECO)).Transparency = 0.25
-			Props.part(folder, "Espuma", BLOCK, Vector3.new(1.6, 0.5, len), cf * CFrame.new(0.8, 0.45, 0), rgb(255, 255, 255), M.Neon, table.clone(DECO)).Transparency = 0.35
-		end
-		local foot = pts[#pts]
-		local px, pz = foot.X - nx * 2, foot.Z - nz * 2
-		local flat = CFrame.new(px, 0.2, pz) * CFrame.Angles(0, 0, math.rad(90))
-		Props.part(folder, "Espumon", CYL, Vector3.new(0.3, 13, 13), flat, rgb(255, 255, 255), M.SmoothPlastic, DECO)
-		Props.part(folder, "Charca", CYL, Vector3.new(0.3, 10, 10), flat * CFrame.new(0.06, 0, 0), rgb(110, 215, 255), M.Neon, DECO).Transparency = 0.3
-		local anchor = Props.part(folder, "Spray", BALL, Vector3.new(1, 1, 1), CFrame.new(foot.X - nx * 1, 1.5, foot.Z - nz * 1), rgb(255, 255, 255), M.SmoothPlastic, DECO)
-		anchor.Transparency = 1
-		local foam = Instance.new("ParticleEmitter")
-		foam.Color = ColorSequence.new(rgb(255, 255, 255))
-		foam.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 2), NumberSequenceKeypoint.new(1, 6) })
-		foam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.25), NumberSequenceKeypoint.new(1, 1) })
-		foam.Lifetime = NumberRange.new(1, 1.8)
-		foam.Speed = NumberRange.new(3, 8)
-		foam.Rate = 14
-		foam.SpreadAngle = Vector2.new(50, 50)
-		foam.LightEmission = 0.3
-		foam.EmissionDirection = Enum.NormalId.Top
-		foam.Parent = anchor
-	end
-
-	-- Montaña de la fila "back" o "mid". (px, pz) = punto del límite; n = normal hacia fuera; t = tangente
-	local function mountain(px, pz, nx, nz, tx, tz, r: number, row: string, fall: boolean?)
-		local d = if row == "back" then r * 0.92 + 8 else r * 0.92
-		local cx, cz = px + nx * d, pz + nz * d
-		local cy = r * rng:NextNumber(0.1, 0.22)
-		local mt = mats(cx)
-		local id = zoneId(cx)
-		tball(cx, cy, cz, r, pick(mt[1], mt[2]))
-		local summits = { { cx, cy, cz, r } }
-		if row == "back" and rng:NextNumber() < 0.6 then -- segunda cumbre más baja a un lado
-			local sr = r * rng:NextNumber(0.55, 0.7)
-			local off = pick(-1, 1) * r * rng:NextNumber(0.6, 0.85)
-			local sx, sz, sy = cx + tx * off, cz + tz * off, sr * 0.1
-			tball(sx, sy, sz, sr, pick(mt[1], mt[2]))
-			table.insert(summits, { sx, sy, sz, sr })
-		end
-		-- Falda de pasto (o del color del pie de monte) en la parte baja, siempre dentro del volumen de la ladera
-		tball(cx - nx * r * 0.04, -r * 0.25, cz - nz * r * 0.04, r * 0.95, mt[4])
-		-- Roca clara redondeada asomando en la ladera
-		for _ = 1, 2 do
-			local a = math.rad(rng:NextNumber(28, 48))
-			local phi = rng:NextNumber(-0.7, 0.7)
-			local h = r * math.cos(a) * 0.96
-			local rad = r * rng:NextNumber(0.14, 0.2)
-			tball(cx + (-nx * math.cos(phi) + tx * math.sin(phi)) * h, cy + r * math.sin(a) * 0.96, cz + (-nz * math.cos(phi) + tz * math.sin(phi)) * h, rad, M.Rock)
-		end
-		-- Cimas redondeadas de nieve (en los picos altos; en los medios, a veces)
-		if row == "back" or rng:NextNumber() < 0.4 then
-			for _, s in summits do
-				tball(s[1], s[2] + s[4] * 0.74, s[3], s[4] * 0.48, if row == "back" then mt[5] else mt[3])
-			end
-		end
-		local top = cy + r * 1.22
-		if row == "back" then
-			if id == "Volcan" then -- cima humeante con lava
-				local lava = Props.part(decor, "Lava", BALL, Vector3.new(1, 1, 1) * r * 0.22, CFrame.new(cx, top - r * 0.04, cz), rgb(255, 120, 40), M.Neon, DECO)
-				local smoke = Instance.new("ParticleEmitter")
-				smoke.Color = ColorSequence.new(rgb(255, 235, 230), rgb(215, 190, 200))
-				smoke.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 14), NumberSequenceKeypoint.new(1, 44) })
-				smoke.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.4), NumberSequenceKeypoint.new(1, 1) })
-				smoke.Lifetime = NumberRange.new(8, 12)
-				smoke.Speed = NumberRange.new(10, 16)
-				smoke.Rate = 3
-				smoke.SpreadAngle = Vector2.new(15, 15)
-				smoke.EmissionDirection = Enum.NormalId.Top
-				smoke.Parent = lava
-			elseif id == "Espacio" then -- picos de cristal Neon
-				local colors = { rgb(190, 110, 255), rgb(90, 210, 255), rgb(255, 120, 220) }
-				for i = 1, 3 do
-					local h = r * rng:NextNumber(0.35, 0.55)
-					local pos = Vector3.new(cx + rng:NextNumber(-0.18, 0.18) * r, top - r * 0.08, cz + rng:NextNumber(-0.18, 0.18) * r)
-					local cf = CFrame.new(pos) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber(0, 3), rng:NextNumber(-0.3, 0.3)) * CFrame.new(0, h * 0.4, 0)
-					Props.part(decor, "Cristal", BLOCK, Vector3.new(r * 0.1, h, r * 0.1), cf, colors[i], M.Neon, DECO).Transparency = 0.15
-				end
-			end
-		elseif fall then
-			waterfall(cx, cy, cz, r, nx, nz)
-		end
-	end
-
-	-- Colina baja delantera (pasto o color del tramo) con árboles y rocas cartoon
-	local function hill(px, pz, nx, nz, tx, tz)
-		local fr = rng:NextNumber(14, 26)
-		local cx = px + tx * rng:NextNumber(-8, 8) + nx * (fr - 5)
-		local cz = pz + tz * rng:NextNumber(-8, 8) + nz * (fr - 5)
-		local cy = -fr * 0.2
-		local mt = mats(cx)
-		tball(cx, cy, cz, fr, mt[4])
-		if rng:NextNumber() < 0.5 then
-			tball(cx, cy + fr * 0.35, cz, fr * 0.7, mt[2])
-		end
-		local id = zoneId(cx)
-		local function onSurface()
-			local u, w = rng:NextNumber(0.2, 0.65) * fr, rng:NextNumber(-0.5, 0.5) * fr
-			local y = cy + math.sqrt(fr * fr - u * u - w * w) - 1.2
-			return Vector3.new(cx - nx * u + tx * w, y, cz - nz * u + tz * w)
-		end
-		local treeFn = if id == "Base" or id == "Selva" then Props.jungleTree
-			elseif id == "Playa" then Props.palm
-			elseif id == "Glaciar" then Props.pine
-			elseif id == "Volcan" then Props.obsidian
-			else nil
-		if treeFn then
-			for _ = 1, rng:NextInteger(1, 2) do
-				plain(treeFn(decor, onSurface(), rng))
-			end
-		end
-		if rng:NextNumber() < 0.6 then
-			plain(Props.rock(decor, onSurface(), rng, ROCK_COLOR))
-		end
-	end
-
-	-- Muros: origen sobre el límite, normal hacia fuera, tangente y rango; wfx = X de la cascada (solo lados norte y sur)
-	local walls = {
-		{ ox = 0, oz = BOUNDS_Z, nx = 0, nz = 1, tx = 1, tz = 0, s0 = xMin - 130, s1 = xMax + 130, wfx = 100 },
-		{ ox = 0, oz = -BOUNDS_Z, nx = 0, nz = -1, tx = 1, tz = 0, s0 = xMin - 130, s1 = xMax + 130, wfx = 45 },
-		{ ox = xMin, oz = 0, nx = -1, nz = 0, tx = 0, tz = 1, s0 = -BOUNDS_Z, s1 = BOUNDS_Z },
-		{ ox = xMax, oz = 0, nx = 1, nz = 0, tx = 0, tz = 1, s0 = -BOUNDS_Z, s1 = BOUNDS_Z },
-	}
-	for _, w in walls do
-		local function at(s: number)
-			return w.ox + w.tx * s, w.oz + w.tz * s
-		end
-		-- Fila alta del fondo
-		local s = w.s0
-		while s < w.s1 do
-			local r = rng:NextNumber(100, 135)
-			local px, pz = at(s)
-			mountain(px, pz, w.nx, w.nz, w.tx, w.tz, r, "back")
-			s += r * rng:NextNumber(0.85, 1.05)
-		end
-		-- Fila media (con la cascada en la Base)
-		if w.wfx then
-			local px, pz = at(w.wfx)
-			mountain(px, pz, w.nx, w.nz, w.tx, w.tz, 66, "mid", true)
-		end
-		s = w.s0 + 40
-		while s < w.s1 do
-			local r = rng:NextNumber(55, 80)
-			if not (w.wfx and math.abs(s - w.wfx) < r + 60) then
-				local px, pz = at(s)
-				mountain(px, pz, w.nx, w.nz, w.tx, w.tz, r, "mid")
-			end
-			s += r * rng:NextNumber(1, 1.2)
-		end
-		-- Colinas delanteras bajas
-		s = w.s0
-		while s < w.s1 do
-			if not (w.wfx and math.abs(s - w.wfx) < 45) then
-				local px, pz = at(s)
-				hill(px, pz, w.nx, w.nz, w.tx, w.tz)
-			end
-			s += rng:NextNumber(26, 44)
-		end
-	end
-
-	-- Paredes invisibles (altas, sólidas) para que nadie salga del mapa
+	local color = Config.World.WallColor or rgb(96, 196, 104)
+	local height = Config.World.WallHeight or 70
 	local folder = Instance.new("Folder")
 	folder.Name = "Limites"
 	folder.Parent = parent
-	local H, T = 600, 6
-	local function wall(name: string, size: Vector3, position: Vector3)
-		local w = invisiblePart(name, size, position, folder)
-		w.CanCollide = true
-		w.CanQuery = true
-		return w
-	end
+
+	local T = 8 -- grosor de la pared visible
 	local lenX = xMax - xMin + 2 * T
 	local cxm = (xMin + xMax) / 2
-	wall("ParedNorte", Vector3.new(lenX, H, T), Vector3.new(cxm, H / 2 - 20, WALL_Z + T / 2))
-	wall("ParedSur", Vector3.new(lenX, H, T), Vector3.new(cxm, H / 2 - 20, -WALL_Z - T / 2))
-	wall("ParedOeste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMin + 4 - T / 2, H / 2 - 20, 0))
-	wall("ParedEste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMax + T / 2, H / 2 - 20, 0))
+	local yBottom = -20 -- baja por debajo del suelo (las islas del Cielo/Espacio están más bajas)
+	local function wall(name: string, size: Vector3, position: Vector3)
+		local w = Props.part(folder, name, Enum.PartType.Block, size, CFrame.new(position), color, SP, { CastShadow = false })
+		w.CanCollide = true
+		return w
+	end
+	local hVis = height - yBottom
+	local yVis = yBottom + hVis / 2
+	wall("ParedNorte", Vector3.new(lenX, hVis, T), Vector3.new(cxm, yVis, WALL_Z + T / 2))
+	wall("ParedSur", Vector3.new(lenX, hVis, T), Vector3.new(cxm, yVis, -WALL_Z - T / 2))
+	wall("ParedOeste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMin - T / 2, yVis, 0))
+	wall("ParedEste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMax + T / 2, yVis, 0))
+
+	-- Extensión invisible por encima para que no se pueda saltar la pared
+	local H = 600
+	local function invisible(name: string, size: Vector3, position: Vector3)
+		local w = invisiblePart(name, size, position, folder)
+		w.CanCollide = true
+		w.CanQuery = false
+		return w
+	end
+	local yInv = height + H / 2
+	invisible("TopeNorte", Vector3.new(lenX, H, T), Vector3.new(cxm, yInv, WALL_Z + T / 2))
+	invisible("TopeSur", Vector3.new(lenX, H, T), Vector3.new(cxm, yInv, -WALL_Z - T / 2))
+	invisible("TopeOeste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMin - T / 2, yInv, 0))
+	invisible("TopeEste", Vector3.new(T, H, 2 * WALL_Z), Vector3.new(xMax + T / 2, yInv, 0))
 end
 
 -- Spawn de RESPALDO (marmol, plano): solo se activa si un jugador no tiene parcela (servidor lleno). PlotService lo
@@ -936,10 +702,6 @@ end
 -- aceras crema, bordillos de colores, farolas, árboles cartoon, setos, flores y un arco "BASE". Las parcelas (2 por lado, cada
 -- una con su color pastel y borde blanco) las coloca PlotService encima.
 function WorldBuilder.buildBase(parent: Instance)
-	if not painted then
-		painted = true
-		paintTerrain()
-	end
 	local rng = Random.new(SEED + 99)
 	local len = Config.World.BaseLength
 	local x0, x1, zExt = -40, len, 100
