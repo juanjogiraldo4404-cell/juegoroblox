@@ -15,12 +15,12 @@ end
 
 -- Estilo por zona: colores/materiales del cuerpo, brillo de ojos y adorno.
 local STYLES = {
-	Playa = { Body = rgb(225, 85, 60), Dark = rgb(160, 55, 45), Mat = M.Slate, Eye = rgb(255, 240, 80), Scale = 1.2 },
-	Selva = { Body = rgb(65, 70, 80), Dark = rgb(40, 44, 52), Mat = M.Fabric, Eye = rgb(255, 80, 60), Scale = 1.35 },
-	Volcan = { Body = rgb(45, 40, 42), Dark = rgb(28, 25, 27), Mat = M.Basalt, Eye = rgb(255, 150, 30), Scale = 1.5 },
-	Glaciar = { Body = rgb(235, 245, 255), Dark = rgb(160, 205, 240), Mat = M.Snow, Eye = rgb(60, 200, 255), Scale = 1.6 },
-	Cielo = { Body = rgb(240, 245, 255), Dark = rgb(150, 180, 255), Mat = M.SmoothPlastic, Eye = rgb(255, 235, 90), Scale = 1.75 },
-	Espacio = { Body = rgb(45, 40, 80), Dark = rgb(25, 20, 50), Mat = M.Slate, Eye = rgb(60, 255, 230), Scale = 1.95 },
+	Playa = { Body = rgb(255, 110, 80), Dark = rgb(220, 75, 70), Mat = M.SmoothPlastic, Eye = rgb(255, 240, 80), Scale = 1.2 },
+	Selva = { Body = rgb(90, 190, 120), Dark = rgb(50, 150, 100), Mat = M.SmoothPlastic, Eye = rgb(255, 80, 60), Scale = 1.35 },
+	Volcan = { Body = rgb(230, 70, 80), Dark = rgb(180, 45, 70), Mat = M.SmoothPlastic, Eye = rgb(255, 210, 40), Scale = 1.5 },
+	Glaciar = { Body = rgb(235, 245, 255), Dark = rgb(150, 210, 250), Mat = M.SmoothPlastic, Eye = rgb(60, 200, 255), Scale = 1.6 },
+	Cielo = { Body = rgb(255, 235, 250), Dark = rgb(190, 170, 255), Mat = M.SmoothPlastic, Eye = rgb(255, 235, 90), Scale = 1.75 },
+	Espacio = { Body = rgb(140, 100, 235), Dark = rgb(90, 70, 190), Mat = M.SmoothPlastic, Eye = rgb(60, 255, 230), Scale = 1.95 },
 }
 
 -- Construye el modelo en `origin` (suelo). Devuelve { Model, Body, Head, Hitbox, BaseColor, Scale }.

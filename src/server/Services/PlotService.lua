@@ -21,6 +21,9 @@
 -- definiciones en PlotMachines): a la derecha el banco de pesas (fuerza, placa naranja; data.PlotMachineLevel) y a la
 -- izquierda la cinta de correr (velocidad, placa cian; data.SpeedMachineLevel). Pisar la placa (solo el dueño, debounce
 -- 1 s) sube un nivel pagando monedas.
+-- Las máquinas y placas se construyen al iniciar el servidor para TODAS las parcelas (con o sin dueño, nivel 0); el dueño solo
+-- cambia el texto/estado y el nivel (refresh). Liberar una parcela la devuelve a nivel 0 sin borrar nada.
+-- Estilo cartoon: todo SmoothPlastic, suelo de cada parcela de un color pastel propio y borde blanco.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -42,18 +45,27 @@ local PlotService = {}
 local teleportRemote = Remotes.getEvent("TeleportToPlot")
 local notifyRemote = Remotes.getEvent("Notify")
 
-local FLOOR_FREE_COLOR = Color3.fromRGB(132, 150, 122)
-local FLOOR_OWNED_COLOR = Color3.fromRGB(104, 168, 92)
-local WOOD = Color3.fromRGB(150, 108, 68)
-local WOOD_DARK = Color3.fromRGB(104, 74, 50)
-local PATH_COLOR = Color3.fromRGB(176, 166, 150)
+local SP = Enum.Material.SmoothPlastic
+-- Estilo cartoon: cada parcela generada tiene su color pastel brillante (rosa, celeste, amarillo, lila) y borde blanco.
+-- Libre = pastel claro; con dueño = el color pleno.
+local PLOT_COLORS = {
+	Color3.fromRGB(255, 160, 200), -- rosa
+	Color3.fromRGB(120, 205, 255), -- celeste
+	Color3.fromRGB(255, 232, 100), -- amarillo
+	Color3.fromRGB(200, 160, 255), -- lila
+}
+local FREE_LIGHTEN = 0.35 -- cuánto se aclara el color de la parcela libre hacia el blanco
+local WOOD = Color3.fromRGB(255, 196, 110) -- valla y poste del cartel: madera de dibujo animado (SmoothPlastic)
+local WOOD_DARK = Color3.fromRGB(235, 140, 80)
+local PATH_COLOR = Color3.fromRGB(255, 244, 200)
 local SPAWN_LOCAL_X = 0 -- el SpawnLocation está dentro de la parcela, centrado tras la puerta (las placas quedan a los lados)
 local SPAWN_FROM_FRONT = 7 -- studs hacia dentro desde el borde de la entrada
 local FRONT_RESERVE = 12 -- studs libres delante (entrada, máquina personal y placa)
 local ENTRANCE_HALF = 4 -- medio ancho de la puerta de la valla
-local BORDER_FREE_COLOR = Color3.fromRGB(110, 115, 130)
-local BORDER_OWNED_COLOR = Color3.fromRGB(70, 220, 255)
-local PEDESTAL_COLOR = Color3.fromRGB(235, 235, 245)
+local BORDER_COLOR = Color3.fromRGB(255, 255, 255) -- borde blanco
+local CAP_FREE_COLOR = Color3.fromRGB(215, 220, 235)
+local CAP_OWNED_COLOR = Color3.fromRGB(70, 230, 255)
+local PEDESTAL_COLOR = Color3.fromRGB(255, 255, 255)
 local PEDESTAL_HEIGHT = 1.5
 local MIN_SPACING = 5
 
@@ -102,7 +114,7 @@ end
 local function updateBorders(plot)
 	local floor = plot.Floor
 	local sx, sz, top = floor.Size.X, floor.Size.Z, floor.Size.Y / 2
-	local color = if plot.Owner then BORDER_OWNED_COLOR else BORDER_FREE_COLOR
+	local color = if plot.Owner then CAP_OWNED_COLOR else CAP_FREE_COLOR
 	local specs = {
 		{ Vector3.new(sx + 0.8, 0.7, 0.8), Vector3.new(0, 0, sz / 2) },
 		{ Vector3.new(sx + 0.8, 0.7, 0.8), Vector3.new(0, 0, -sz / 2) },
@@ -113,12 +125,12 @@ local function updateBorders(plot)
 		local border = plot.Borders[i]
 		border.Size = spec[1]
 		border.CFrame = floor.CFrame * CFrame.new(spec[2] + Vector3.new(0, top + 0.35, 0))
-		border.Color = color
+		border.Color = BORDER_COLOR
 	end
 	local corners = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
 	for i, c in corners do
 		plot.Posts[i].CFrame = floor.CFrame * CFrame.new(c[1] * sx / 2, top + 1.4, c[2] * sz / 2)
-		plot.Posts[i].Color = if plot.Owner then Color3.fromRGB(245, 250, 255) else Color3.fromRGB(190, 190, 200)
+		plot.Posts[i].Color = if plot.Owner then Color3.fromRGB(255, 255, 255) else Color3.fromRGB(228, 230, 242)
 	end
 	for _, cap in plot.GateCaps do
 		cap.Color = color
@@ -137,7 +149,7 @@ local function updateBorders(plot)
 		return floor.CFrame * CFrame.new(x, top + y, z)
 	end
 	local function post(x: number, z: number)
-		makePart("Poste", Vector3.new(0.7, 3, 0.7), at(x, 1.5, z), WOOD_DARK, Enum.Material.WoodPlanks, fence)
+		makePart("Poste", Vector3.new(0.7, 3, 0.7), at(x, 1.5, z), WOOD_DARK, SP, fence)
 	end
 	-- Tramo recto: dos listones y postes cada <= 5 studs. axis "x": de (a, c) a (b, c); "z": de (c, a) a (c, b)
 	local function run(axis: string, a: number, b: number, c: number)
@@ -146,7 +158,7 @@ local function updateBorders(plot)
 		for _, h in { 1.1, 2.2 } do
 			local size = if axis == "x" then Vector3.new(len, 0.3, 0.3) else Vector3.new(0.3, 0.3, len)
 			local cf = if axis == "x" then at(mid, h, c) else at(c, h, mid)
-			makePart("Liston", size, cf, WOOD, Enum.Material.WoodPlanks, fence)
+			makePart("Liston", size, cf, WOOD, SP, fence)
 		end
 		local n = math.max(1, math.ceil(len / 5))
 		for i = 0, n do
@@ -161,7 +173,7 @@ local function updateBorders(plot)
 	run("x", ENTRANCE_HALF, ix, iz)
 	-- Pilares de la puerta con remate de neón
 	for _, side in { -1, 1 } do
-		local pillar = makePart("PilarPuerta", Vector3.new(1.3, 4, 1.3), at(side * ENTRANCE_HALF, 2, iz), Color3.fromRGB(235, 235, 245), Enum.Material.Marble, fence)
+		local pillar = makePart("PilarPuerta", Vector3.new(1.3, 4, 1.3), at(side * ENTRANCE_HALF, 2, iz), Color3.fromRGB(255, 255, 255), SP, fence)
 		local cap = makePart("RematePuerta", Vector3.new(1.1, 1.1, 1.1), at(side * ENTRANCE_HALF, 4.4, iz), color, Enum.Material.Neon, fence)
 		cap.Shape = Enum.PartType.Ball
 		cap.CanCollide = false
@@ -169,7 +181,7 @@ local function updateBorders(plot)
 		table.insert(plot.GateCaps, cap)
 	end
 	-- Plaza de entrada: adoquín claro (0.1 de alto apoyado sobre el suelo, sin solaparse con él)
-	local plaza = makePart("Camino", Vector3.new(ENTRANCE_HALF * 2, 0.1, FRONT_RESERVE), at(0, 0.05, sz / 2 - FRONT_RESERVE / 2), PATH_COLOR, Enum.Material.Cobblestone, fence)
+	local plaza = makePart("Camino", Vector3.new(ENTRANCE_HALF * 2, 0.1, FRONT_RESERVE), at(0, 0.05, sz / 2 - FRONT_RESERVE / 2), PATH_COLOR, SP, fence)
 	plaza.CanCollide = false
 	plaza.CastShadow = false
 end
@@ -210,7 +222,9 @@ end
 local function setOwnerVisuals(plot)
 	local owner = plot.Owner
 	plot.Model:SetAttribute("OwnerUserId", owner and owner.UserId or nil)
-	plot.Floor.Color = if owner then FLOOR_OWNED_COLOR else FLOOR_FREE_COLOR
+	if plot.BaseColor then
+		plot.Floor.Color = if owner then plot.BaseColor else plot.BaseColor:Lerp(Color3.new(1, 1, 1), FREE_LIGHTEN)
+	end
 	if plot.Borders then
 		updateBorders(plot)
 	end
@@ -296,15 +310,14 @@ end
 -- Máquinas personales (fuerza y velocidad): PlotUpgradePad
 -- ---------------------------------------------------------------------------
 
+-- Construye/actualiza las máquinas y placas de una parcela. `data` = nil -> nivel 0 y cartel neutro (parcela sin dueño).
+-- Cada pad va en su propio pcall (y PlotUpgradePad:update protege además cada pieza): un fallo avisa con warn y no rompe el resto.
 local function updateMachines(plot, data)
 	for _, pad in PlotMachines.List do
-		pad:update(plot, data)
-	end
-end
-
-local function clearMachines(plot)
-	for _, pad in PlotMachines.List do
-		pad:clear(plot)
+		local ok, err = pcall(pad.update, pad, plot, data)
+		if not ok then
+			warn(("[PlotService] Falló la construcción de la %s en %s: %s"):format(pad.Def.MachineName, plot.Model.Name, tostring(err)))
+		end
 	end
 end
 
@@ -394,7 +407,7 @@ local function refresh(player)
 	end
 	for index, pos in positions do
 		local pedestalCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + PEDESTAL_HEIGHT / 2, pos.Y)
-		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, Enum.Material.Marble, plot.Content)
+		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, SP, plot.Content)
 		local item = itemAt[index]
 		local def = item and Config.ItemById[item.ItemId]
 		if def then
@@ -429,10 +442,10 @@ local function registerPlot(model: Instance, generated: boolean)
 	content.Parent = model
 
 	-- Cartel de dueño grande: tablón de madera con texto en las dos caras (+ nombre grande visible de lejos)
-	local sign = makePart("Sign", Vector3.new(13, 3.6, 0.5), floor.CFrame, WOOD_DARK, Enum.Material.WoodPlanks, model)
+	local sign = makePart("Sign", Vector3.new(13, 3.6, 0.5), floor.CFrame, WOOD_DARK, SP, model)
 	local signPosts = {}
 	for i = 1, 2 do
-		signPosts[i] = makePart("SignPost", Vector3.new(0.8, 6.2, 0.8), floor.CFrame, WOOD, Enum.Material.WoodPlanks, model)
+		signPosts[i] = makePart("SignPost", Vector3.new(0.8, 6.2, 0.8), floor.CFrame, WOOD, SP, model)
 	end
 	local boardLabels = {}
 	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
@@ -463,19 +476,21 @@ local function registerPlot(model: Instance, generated: boolean)
 	local nameLabel = makeBillboard(sign, Vector3.new(0, 4.2, 0), 380, 70, 260, 1)[1]
 
 	-- Suelo de césped natural (parcelas generadas); los mapas propios conservan su material
+	local baseColor = nil
 	if generated then
-		floor.Material = Enum.Material.Grass
+		floor.Material = SP
+		baseColor = floor.Color -- color propio de la parcela (ver generatePlots)
 	end
 	local fence = Instance.new("Folder")
 	fence.Name = "Fence"
 	fence.Parent = model
 	local borders, posts = {}, {}
 	for i = 1, 4 do
-		local border = makePart("Borde", Vector3.new(1, 1, 1), floor.CFrame, BORDER_FREE_COLOR, Enum.Material.Neon, model)
+		local border = makePart("Borde", Vector3.new(1, 1, 1), floor.CFrame, BORDER_COLOR, SP, model)
 		border.CanCollide = false
 		border.CastShadow = false
 		borders[i] = border
-		local post = makePart("Poste", Vector3.new(1.6, 2.8, 1.6), floor.CFrame, Color3.new(1, 1, 1), Enum.Material.Marble, model)
+		local post = makePart("Poste", Vector3.new(1.6, 2.8, 1.6), floor.CFrame, Color3.new(1, 1, 1), SP, model)
 		post.CanCollide = false
 		post.CastShadow = false
 		posts[i] = post
@@ -501,7 +516,7 @@ local function registerPlot(model: Instance, generated: boolean)
 		Model = model, Floor = floor, Content = content, Anchor = anchor, Spawn = spawn, Sign = sign, SignPosts = signPosts, BoardLabels = boardLabels,
 		NameLabel = nameLabel, Borders = borders, Posts = posts, Fence = fence, GateCaps = {},
 		BaseSize = Vector3.new(floor.Size.X, 0, floor.Size.Z), Generated = generated,
-		Owner = nil, SlotOf = {}, Level = 0,
+		Owner = nil, SlotOf = {}, Level = 0, BaseColor = baseColor,
 	}
 	for _, pad in PlotMachines.List do
 		pad:attach(plot, model) -- carpetas de la placa y la máquina (plot.Pads)
@@ -511,6 +526,9 @@ local function registerPlot(model: Instance, generated: boolean)
 	placeSign(plot)
 	setOwnerVisuals(plot)
 	table.insert(plots, plot)
+	-- Las máquinas y placas se construyen YA, para todas las parcelas, con o sin dueño (nivel 0). Antes solo se creaban en
+	-- refresh(), es decir, tras cargar los datos de un dueño (en Studio sin API: ~31 s de reintentos) y se borraban al liberar.
+	updateMachines(plot, nil)
 end
 
 -- La Base: PerSide parcelas a cada lado del camino recto (eje X), enfrentadas. Las impares quedan en -Z y las pares en +Z;
@@ -531,7 +549,7 @@ local function generatePlots(): Folder
 		local model = Instance.new("Model")
 		model.Name = "Plot" .. i
 		local cf = CFrame.new(center) * (if south then CFrame.new() else CFrame.Angles(0, math.pi, 0))
-		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), cf, FLOOR_FREE_COLOR, Enum.Material.Marble, model)
+		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), cf, PLOT_COLORS[(i - 1) % #PLOT_COLORS + 1], SP, model)
 		model.Parent = folder
 	end
 	folder.Parent = Workspace
@@ -556,6 +574,7 @@ local function assign(player)
 			plot.Spawn.Enabled = true
 			player.RespawnLocation = plot.Spawn
 			setOwnerVisuals(plot)
+			updateMachines(plot, DataService.get(player)) -- cartel de las placas: "Cargando..." hasta tener datos
 			if player.Character then
 				ensureAtPlot(player, player.Character) -- el personaje ya existía: llevarlo a la parcela
 			end
@@ -584,8 +603,8 @@ local function release(player)
 		player.RespawnLocation = nil
 	end
 	plot.Content:ClearAllChildren()
-	clearMachines(plot)
 	setOwnerVisuals(plot)
+	updateMachines(plot, nil) -- la máquina NO se borra: vuelve a nivel 0 y a cartel neutro
 end
 
 local function onTeleport(player)
@@ -619,7 +638,7 @@ function PlotService.init()
 		generated = true
 	end
 	for _, child in folder:GetChildren() do
-		if child:IsA("Model") or child:IsA("Folder") then
+		if (child:IsA("Model") or child:IsA("Folder")) and child.Name ~= "BaseDecor" then -- BaseDecor: decoración de la Base, no es una parcela
 			registerPlot(child, generated)
 		end
 	end

@@ -92,11 +92,11 @@ Config.Zones = {
 	},
 	{
 		Id = "Selva", Name = "Selva", RecommendedStrength = 2500, MoneyBase = 10,
-		Color = Color3.fromRGB(60, 170, 80),
+		Color = Color3.fromRGB(70, 205, 100),
 	},
 	{
 		Id = "Volcan", Name = "Volcán", RecommendedStrength = 20000, MoneyBase = 100,
-		Color = Color3.fromRGB(230, 80, 30),
+		Color = Color3.fromRGB(255, 110, 50),
 	},
 	{
 		Id = "Glaciar", Name = "Glaciar", RecommendedStrength = 160000, MoneyBase = 1000,
@@ -108,7 +108,7 @@ Config.Zones = {
 	},
 	{
 		Id = "Espacio", Name = "Espacio", RecommendedStrength = 10000000, MoneyBase = 100000,
-		Color = Color3.fromRGB(120, 60, 200),
+		Color = Color3.fromRGB(150, 90, 240),
 	},
 }
 
@@ -275,10 +275,10 @@ end
 -- Aspecto de los objetos colocados por rareza (Shape/Material/Scale). Color = Config.Rarities[r].Color
 -- Partículas y PointLight desde CinematicLevel >= 2 (Épico+).
 Config.PlotVisuals = {
-	Comun = { Shape = Enum.PartType.Block, Material = Enum.Material.Slate, Size = 2 },
+	Comun = { Shape = Enum.PartType.Block, Material = Enum.Material.SmoothPlastic, Size = 2 },
 	Raro = { Shape = Enum.PartType.Ball, Material = Enum.Material.SmoothPlastic, Size = 2.2 },
 	Epico = { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Glass, Size = 2.4 },
-	Legendario = { Shape = Enum.PartType.Block, Material = Enum.Material.Metal, Size = 2.6 },
+	Legendario = { Shape = Enum.PartType.Block, Material = Enum.Material.SmoothPlastic, Size = 2.6 },
 	Mitico = { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Size = 3 },
 	Secreto = { Shape = Enum.PartType.Ball, Material = Enum.Material.Glass, Size = 3.4 },
 }
@@ -326,10 +326,10 @@ Config.PlotMachine = {
 	StageEvery = 20, -- el aspecto cambia cada N niveles
 	-- Aspecto por etapa (0 = niveles 0-19, 1 = 20-39...): material y color de los discos, tamaño, discos por lado, brillo
 	Stages = {
-		[0] = { Name = "Hierro", Color = Color3.fromRGB(95, 100, 110), Material = Enum.Material.Metal, Disc = 2.6, Count = 1, Glow = false },
-		[1] = { Name = "Bronce", Color = Color3.fromRGB(190, 120, 70), Material = Enum.Material.Metal, Disc = 3.0, Count = 2, Glow = false },
-		[2] = { Name = "Plata", Color = Color3.fromRGB(205, 210, 222), Material = Enum.Material.DiamondPlate, Disc = 3.4, Count = 2, Glow = false },
-		[3] = { Name = "Oro", Color = Color3.fromRGB(255, 205, 70), Material = Enum.Material.Metal, Disc = 3.8, Count = 3, Glow = true },
+		[0] = { Name = "Hierro", Color = Color3.fromRGB(150, 165, 205), Material = Enum.Material.SmoothPlastic, Disc = 2.6, Count = 1, Glow = false },
+		[1] = { Name = "Bronce", Color = Color3.fromRGB(255, 150, 85), Material = Enum.Material.SmoothPlastic, Disc = 3.0, Count = 2, Glow = false },
+		[2] = { Name = "Plata", Color = Color3.fromRGB(215, 228, 255), Material = Enum.Material.SmoothPlastic, Disc = 3.4, Count = 2, Glow = false },
+		[3] = { Name = "Oro", Color = Color3.fromRGB(255, 215, 60), Material = Enum.Material.SmoothPlastic, Disc = 3.8, Count = 3, Glow = true },
 		[4] = { Name = "Titán", Color = Color3.fromRGB(90, 255, 230), Material = Enum.Material.Neon, Disc = 4.2, Count = 3, Glow = true },
 	},
 }
@@ -361,8 +361,8 @@ Config.SpeedMachine = {
 	StageEvery = 10, -- el aspecto cambia cada N niveles
 	-- Aspecto por etapa (0 = niveles 0-9, 1 = 10-19...): color del acento de la cinta y brillo
 	Stages = {
-		[0] = { Name = "Básica", Color = Color3.fromRGB(120, 130, 150), Glow = false },
-		[1] = { Name = "Turbo", Color = Color3.fromRGB(70, 170, 255), Glow = false },
+		[0] = { Name = "Básica", Color = Color3.fromRGB(150, 165, 255), Glow = false },
+		[1] = { Name = "Turbo", Color = Color3.fromRGB(80, 190, 255), Glow = false },
 		[2] = { Name = "Pro", Color = Color3.fromRGB(60, 225, 255), Glow = true },
 		[3] = { Name = "Rayo", Color = Color3.fromRGB(190, 255, 255), Glow = true },
 	},

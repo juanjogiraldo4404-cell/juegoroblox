@@ -5,14 +5,42 @@
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Technology": "Future",
-        "Brightness": 2.4,
+        "Technology": "ShadowMap",
+        "Brightness": 3,
         "ClockTime": 14,
-        "EnvironmentDiffuseScale": 1,
-        "EnvironmentSpecularScale": 1,
+        "Ambient": [0.62, 0.66, 0.78],
+        "OutdoorAmbient": [0.72, 0.78, 0.92],
+        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentSpecularScale": 0.3,
         "GlobalShadows": true,
-        "ShadowSoftness": 0.25,
-        "ExposureCompensation": 0.1
+        "ShadowSoftness": 0.35,
+        "ExposureCompensation": 0.3
+      },
+      "AT_Ambience_CC": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Saturation": 0.15,
+          "Contrast": 0.08,
+          "Brightness": 0.02
+        }
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.2,
+          "Offset": 0.25,
+          "Color": [0.78, 0.88, 1],
+          "Decay": [1, 0.92, 0.78],
+          "Glare": 0.1,
+          "Haze": 0.8
+        }
+      },
+      "Sky": {
+        "$className": "Sky",
+        "$properties": {
+          "CelestialBodiesShown": true,
+          "StarCount": 0
+        }
       }
     },
     "Workspace": {
@@ -20,11 +48,11 @@
       "Terrain": {
         "$className": "Terrain",
         "$properties": {
-          "Decoration": true,
-          "WaterWaveSize": 0.25,
-          "WaterWaveSpeed": 14,
-          "WaterReflectance": 0.6,
-          "WaterTransparency": 0.75
+          "Decoration": false,
+          "WaterWaveSize": 0.1,
+          "WaterWaveSpeed": 8,
+          "WaterReflectance": 0.1,
+          "WaterTransparency": 0.6
         }
       }
     },

@@ -12,6 +12,20 @@ local function rgb(r, g, b)
 	return Color3.fromRGB(r, g, b)
 end
 
+-- ESTILO CARTOON: solo materiales lisos (SmoothPlastic/Plastic) y brillantes (Neon/Glass/ForceField). Cualquier otro material
+-- (Slate, Grass, WoodPlanks, Marble, Metal...) se convierte en SmoothPlastic, y los colores se aclaran y saturan un poco.
+local ALLOWED = {
+	[M.SmoothPlastic] = true, [M.Plastic] = true, [M.Neon] = true, [M.Glass] = true, [M.ForceField] = true,
+}
+local function toon(material: Enum.Material): Enum.Material
+	return if ALLOWED[material] then material else M.SmoothPlastic
+end
+local function vivid(color: Color3): Color3
+	local h, s, v = color:ToHSV()
+	return Color3.fromHSV(h, math.min(1, s * 1.15), math.min(1, v * 0.8 + 0.2))
+end
+WorldProps.toon, WorldProps.vivid = toon, vivid
+
 -- Parte anclada genérica. opts: tabla de propiedades extra.
 local function mk(parent: Instance, name: string, shape: Enum.PartType, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material, opts)
 	local p = Instance.new("Part")
@@ -19,8 +33,8 @@ local function mk(parent: Instance, name: string, shape: Enum.PartType, size: Ve
 	p.Shape = shape
 	p.Size = size
 	p.CFrame = cf
-	p.Color = color
-	p.Material = material
+	p.Color = vivid(color)
+	p.Material = toon(material)
 	p.Anchored = true
 	p.TopSurface = Smooth
 	p.BottomSurface = Smooth
@@ -40,8 +54,8 @@ local function mkClass(className: string, parent: Instance, name: string, size: 
 	p.Name = name
 	p.Size = size
 	p.CFrame = cf
-	p.Color = color
-	p.Material = material
+	p.Color = vivid(color)
+	p.Material = toon(material)
 	p.Anchored = true
 	p.TopSurface = Smooth
 	p.BottomSurface = Smooth
@@ -101,18 +115,18 @@ function WorldProps.palm(parent: Instance, p: Vector3, rng: Random)
 	for i = 1, segments do
 		local center = p + Vector3.new(0, ((i - 0.5) * 3 - 0.3) * sc, 0) + lean * (i * i * 0.2 * sc)
 		local d = (1.7 - i * 0.12) * sc
-		vcyl(m, "Tronco", d, 3.1 * sc, center, tint(rgb(142, 106, 68), rng, 0.2), M.WoodPlanks, if i == 1 then SOLID_SMALL else DECO)
+		vcyl(m, "Tronco", d, 3.1 * sc, center, tint(rgb(176, 120, 72), rng, 0.15), M.SmoothPlastic, if i == 1 then SOLID_SMALL else DECO)
 		top = center + Vector3.new(0, 1.5 * sc, 0)
 	end
 	local fronds = rng:NextInteger(6, 9)
 	for i = 1, fronds do
 		local a = (i / fronds) * math.pi * 2 + rng:NextNumber() * 0.3
-		local green = tint(if i % 2 == 0 then rgb(72, 136, 74) else rgb(98, 152, 70), rng, 0.25)
+		local green = tint(if i % 2 == 0 then rgb(70, 205, 95) else rgb(110, 225, 80), rng, 0.2)
 		local droop = rng:NextNumber(-0.75, -0.35)
-		mk(m, "Hoja", BLOCK, Vector3.new(7 * sc, 0.25, 2.2 * sc), CFrame.new(top) * CFrame.Angles(0, a, 0) * CFrame.Angles(0, 0, droop) * CFrame.new(3.4 * sc, 0, 0), green, if i % 2 == 0 then M.Grass else M.LeafyGrass, DECO)
+		mk(m, "Hoja", BLOCK, Vector3.new(7 * sc, 0.25, 2.2 * sc), CFrame.new(top) * CFrame.Angles(0, a, 0) * CFrame.Angles(0, 0, droop) * CFrame.new(3.4 * sc, 0, 0), green, M.SmoothPlastic, DECO)
 	end
 	for i = 1, 3 do
-		mk(m, "Coco", BALL, Vector3.new(1, 1, 1) * sc, CFrame.new(top + Vector3.new(math.cos(i * 2.1) * 0.8, -0.8, math.sin(i * 2.1) * 0.8)), rgb(96, 68, 42), M.Slate, DECO)
+		mk(m, "Coco", BALL, Vector3.new(1, 1, 1) * sc, CFrame.new(top + Vector3.new(math.cos(i * 2.1) * 0.8, -0.8, math.sin(i * 2.1) * 0.8)), rgb(140, 90, 55), M.SmoothPlastic, DECO)
 	end
 	return m
 end
@@ -123,18 +137,18 @@ function WorldProps.umbrella(parent: Instance, p: Vector3, rng: Random)
 	local c = colors[rng:NextInteger(1, #colors)]
 	vcyl(m, "Palo", 0.4, 8, p + Vector3.new(0, 4, 0), rgb(230, 230, 230), M.SmoothPlastic, DECO)
 	mk(m, "Toldo", BALL, Vector3.new(9, 5, 9), CFrame.new(p + Vector3.new(0, 8, 0)), c, M.SmoothPlastic, DECO)
-	mk(m, "Toalla", BLOCK, Vector3.new(4, 0.15, 7), CFrame.new(p + Vector3.new(3.5, 0.1, 0)) * CFrame.Angles(0, rng:NextNumber(), 0), tint(c, rng, 0.3), M.Fabric, DECO)
+	mk(m, "Toalla", BLOCK, Vector3.new(4, 0.15, 7), CFrame.new(p + Vector3.new(3.5, 0.1, 0)) * CFrame.Angles(0, rng:NextNumber(), 0), tint(c, rng, 0.3), M.SmoothPlastic, DECO)
 	return m
 end
 
 function WorldProps.pier(parent: Instance, x: number, z0: number, length: number)
 	local m = model(parent, "Muelle")
 	for i = 0, length - 1 do
-		mk(m, "Tabla", BLOCK, Vector3.new(7, 0.5, 1.9), CFrame.new(x, 0.3, z0 + i * 2), rgb(160, 115, 70), M.WoodPlanks, { CastShadow = false })
+		mk(m, "Tabla", BLOCK, Vector3.new(7, 0.5, 1.9), CFrame.new(x, 0.3, z0 + i * 2), rgb(255, 196, 110), M.SmoothPlastic, { CastShadow = false })
 	end
 	for i = 0, length, 3 do
 		for _, side in { -3.4, 3.4 } do
-			vcyl(m, "Poste", 0.7, 6, Vector3.new(x + side, -1.5, z0 + i * 2), rgb(110, 75, 45), M.WoodPlanks, SOLID_SMALL)
+			vcyl(m, "Poste", 0.7, 6, Vector3.new(x + side, -1.5, z0 + i * 2), rgb(235, 140, 80), M.SmoothPlastic, SOLID_SMALL)
 		end
 	end
 	return m
@@ -151,40 +165,34 @@ end
 -- Selva
 -- ---------------------------------------------------------------------------
 
+-- Árbol cartoon: tronco marrón cálido (cilindro liso) y copa de bolas verde brillante (sin colisión)
 function WorldProps.jungleTree(parent: Instance, p: Vector3, rng: Random)
 	local m = model(parent, "Arbol")
-	local h = rng:NextNumber(11, 16)
-	vcyl(m, "Tronco", rng:NextNumber(2, 3), h, p + Vector3.new(0, h / 2, 0), tint(rgb(104, 76, 52), rng, 0.2), M.WoodPlanks, SOLID_SMALL)
-	for i = 1, 3 do -- raíces
-		local a = i * 2.1 + rng:NextNumber()
-		mk(m, "Raiz", BLOCK, Vector3.new(0.8, 0.8, 3.5), CFrame.new(p + Vector3.new(math.cos(a) * 1.8, 0.4, math.sin(a) * 1.8)) * CFrame.Angles(0, -a + math.pi / 2, 0) * CFrame.Angles(0.35, 0, 0), rgb(95, 65, 40), M.WoodPlanks, DECO)
-	end
+	local h = rng:NextNumber(9, 13)
+	vcyl(m, "Tronco", rng:NextNumber(2, 2.8), h, p + Vector3.new(0, h / 2, 0), tint(rgb(176, 118, 70), rng, 0.15), M.SmoothPlastic, SOLID_SMALL)
 	local top = p + Vector3.new(0, h, 0)
-	local greens = { rgb(62, 124, 66), rgb(80, 142, 72), rgb(52, 106, 60), rgb(100, 150, 76) }
+	local greens = { rgb(70, 205, 95), rgb(100, 225, 80), rgb(55, 190, 110), rgb(125, 230, 95) }
 	for i = 1, 4 do
-		local o = Vector3.new(rng:NextNumber(-4, 4), rng:NextNumber(-1, 2.5), rng:NextNumber(-4, 4))
-		local s = rng:NextNumber(8, 13)
-		mk(m, "Copa", BALL, Vector3.new(s, s * 0.75, s), CFrame.new(top + o), greens[i], if i % 2 == 0 then M.Grass else M.LeafyGrass, DECO)
-	end
-	for i = 1, rng:NextInteger(2, 4) do -- lianas
-		local a = rng:NextNumber() * math.pi * 2
-		local len = rng:NextNumber(4, 9)
-		local base = top + Vector3.new(math.cos(a) * 4, -2, math.sin(a) * 4)
-		mk(m, "Liana", CYL, Vector3.new(len, 0.3, 0.3), CFrame.new(base - Vector3.new(0, len / 2, 0)) * CFrame.Angles(0, 0, math.rad(90)), rgb(55, 130, 50), M.Grass, DECO)
+		local o = Vector3.new(rng:NextNumber(-3.5, 3.5), rng:NextNumber(-0.5, 3), rng:NextNumber(-3.5, 3.5))
+		if i == 1 then
+			o = Vector3.new(0, 2.5, 0)
+		end
+		local s = rng:NextNumber(7, 10)
+		mk(m, "Copa", BALL, Vector3.new(s, s, s), CFrame.new(top + o), greens[i], M.SmoothPlastic, if i == 1 then SOLID_SMALL else DECO)
 	end
 	return m
 end
 
 function WorldProps.bush(parent: Instance, p: Vector3, rng: Random, color: Color3?)
 	local m = model(parent, "Arbusto")
-	local base = color or rgb(74, 130, 78)
+	local base = color or rgb(80, 205, 100)
 	for i = 1, rng:NextInteger(3, 5) do
 		local s = rng:NextNumber(1.8, 4.2)
-		mk(m, "Hoja", BALL, Vector3.new(s, s * rng:NextNumber(0.6, 0.9), s * rng:NextNumber(0.85, 1.15)), CFrame.new(p + Vector3.new(rng:NextNumber(-1.6, 1.6), s * 0.3, rng:NextNumber(-1.6, 1.6))) * CFrame.Angles(0, rng:NextNumber() * 6, 0), tint(base, rng, 0.35), if i % 2 == 0 then M.LeafyGrass else M.Grass, DECO)
+		mk(m, "Hoja", BALL, Vector3.new(s, s * rng:NextNumber(0.6, 0.9), s * rng:NextNumber(0.85, 1.15)), CFrame.new(p + Vector3.new(rng:NextNumber(-1.6, 1.6), s * 0.3, rng:NextNumber(-1.6, 1.6))) * CFrame.Angles(0, rng:NextNumber() * 6, 0), tint(base, rng, 0.25), M.SmoothPlastic, DECO)
 	end
 	if rng:NextNumber() < 0.3 then -- bayas
 		for _ = 1, 4 do
-			mk(m, "Baya", BALL, Vector3.new(0.35, 0.35, 0.35), CFrame.new(p + Vector3.new(rng:NextNumber(-1.4, 1.4), rng:NextNumber(1.2, 2), rng:NextNumber(-1.4, 1.4))), rgb(190, 70, 80), M.SmoothPlastic, DECO)
+			mk(m, "Baya", BALL, Vector3.new(0.35, 0.35, 0.35), CFrame.new(p + Vector3.new(rng:NextNumber(-1.4, 1.4), rng:NextNumber(1.2, 2), rng:NextNumber(-1.4, 1.4))), rgb(255, 90, 120), M.SmoothPlastic, DECO)
 		end
 	end
 	return m
@@ -193,11 +201,11 @@ end
 -- Mata de hierba: varias hojas finas inclinadas (sin colisión ni sombra)
 function WorldProps.grass(parent: Instance, p: Vector3, rng: Random, color: Color3?)
 	local m = model(parent, "Hierba")
-	local base = color or rgb(98, 150, 82)
+	local base = color or rgb(110, 225, 90)
 	for _ = 1, rng:NextInteger(4, 7) do
 		local h = rng:NextNumber(0.9, 2)
 		local a = rng:NextNumber() * math.pi * 2
-		mk(m, "Hoja", BLOCK, Vector3.new(0.14, h, 0.14), CFrame.new(p + Vector3.new(math.cos(a) * 0.35, h / 2 - 0.05, math.sin(a) * 0.35)) * CFrame.Angles(math.cos(a) * 0.3, 0, math.sin(a) * 0.3), tint(base, rng, 0.35), M.Grass, DECO)
+		mk(m, "Hoja", BLOCK, Vector3.new(0.14, h, 0.14), CFrame.new(p + Vector3.new(math.cos(a) * 0.35, h / 2 - 0.05, math.sin(a) * 0.35)) * CFrame.Angles(math.cos(a) * 0.3, 0, math.sin(a) * 0.3), tint(base, rng, 0.25), M.SmoothPlastic, DECO)
 	end
 	return m
 end
@@ -207,16 +215,16 @@ function WorldProps.log(parent: Instance, p: Vector3, rng: Random)
 	local m = model(parent, "Tronco")
 	local len, d = rng:NextNumber(5, 9), rng:NextNumber(1, 1.7)
 	local cf = CFrame.new(p + Vector3.new(0, d * 0.4, 0)) * CFrame.Angles(0, rng:NextNumber() * 6.28, rng:NextNumber(-0.08, 0.08))
-	mk(m, "Tronco", CYL, Vector3.new(len, d, d), cf, tint(rgb(112, 82, 56), rng, 0.2), M.WoodPlanks, { CastShadow = false, CanTouch = false })
-	mk(m, "Musgo", BALL, Vector3.new(len * 0.45, d * 0.35, d * 0.7), cf * CFrame.new(rng:NextNumber(-1, 1), d * 0.42, 0), rgb(84, 126, 72), M.LeafyGrass, DECO)
+	mk(m, "Tronco", CYL, Vector3.new(len, d, d), cf, tint(rgb(176, 118, 70), rng, 0.15), M.SmoothPlastic, { CastShadow = false, CanTouch = false })
+	mk(m, "Musgo", BALL, Vector3.new(len * 0.45, d * 0.35, d * 0.7), cf * CFrame.new(rng:NextNumber(-1, 1), d * 0.42, 0), rgb(100, 215, 90), M.SmoothPlastic, DECO)
 	return m
 end
 
 function WorldProps.flower(parent: Instance, p: Vector3, rng: Random)
-	local colors = { rgb(226, 108, 140), rgb(238, 205, 90), rgb(176, 130, 226), rgb(244, 244, 238) }
+	local colors = { rgb(255, 100, 150), rgb(255, 220, 60), rgb(190, 130, 255), rgb(255, 255, 255), rgb(255, 150, 60), rgb(90, 190, 255) }
 	local m = model(parent, "Flor")
-	vcyl(m, "Tallo", 0.2, 1.4, p + Vector3.new(0, 0.7, 0), rgb(76, 124, 70), M.Grass, DECO)
-	mk(m, "Petalos", BALL, Vector3.new(0.9, 0.9, 0.9), CFrame.new(p + Vector3.new(0, 1.5, 0)), colors[rng:NextInteger(1, #colors)], M.SmoothPlastic, DECO)
+	vcyl(m, "Tallo", 0.2, 1.4, p + Vector3.new(0, 0.7, 0), rgb(70, 200, 90), M.SmoothPlastic, DECO)
+	mk(m, "Petalos", BALL, Vector3.new(1.3, 1.3, 1.3), CFrame.new(p + Vector3.new(0, 1.6, 0)), colors[rng:NextInteger(1, #colors)], M.SmoothPlastic, DECO)
 	return m
 end
 
@@ -235,28 +243,15 @@ end
 
 function WorldProps.rock(parent: Instance, p: Vector3, rng: Random, color: Color3, material: Enum.Material?)
 	local m = model(parent, "Roca")
-	local base = rng:NextNumber(1.8, 5.5)
-	local mat = material or M.Slate
+	local base = rng:NextNumber(1.8, 5)
 	local opts = { CastShadow = false, CanTouch = false }
-	for i = 1, rng:NextInteger(2, 5) do
-		local s = base * (1 - (i - 1) * 0.16) * rng:NextNumber(0.7, 1.1)
+	-- Rocas cartoon: grupo de bolas lisas aplastadas, gris claro (el color llega aclarado por vivid)
+	for i = 1, rng:NextInteger(2, 4) do
+		local s = base * (1 - (i - 1) * 0.2) * rng:NextNumber(0.8, 1.1)
 		local off = Vector3.new(rng:NextNumber(-1.6, 1.6), 0, rng:NextNumber(-1.6, 1.6)) * (base / 3)
-		-- Parcialmente enterradas: el centro queda 0.28 s sobre el suelo, así nunca flotan
-		local cf = CFrame.new(p + off + Vector3.new(0, s * 0.28, 0)) * CFrame.Angles(rng:NextNumber(-0.35, 0.35), rng:NextNumber() * 6.28, rng:NextNumber(-0.35, 0.35))
-		local c = tint(color, rng, 0.25)
-		local roll = rng:NextNumber()
-		if roll < 0.2 then
-			mk(m, "Piedra", BALL, Vector3.new(s * 1.2, s * 0.8, s), cf, c, mat, opts)
-		elseif roll < 0.45 then
-			mkClass("WedgePart", m, "Piedra", Vector3.new(s * 1.2, s * 0.9, s * 1.4), cf, c, mat, opts)
-		elseif roll < 0.65 then
-			mkClass("CornerWedgePart", m, "Piedra", Vector3.new(s * 1.3, s, s * 1.3), cf, c, mat, opts)
-		else
-			mk(m, "Piedra", BLOCK, Vector3.new(s * 1.3, s, s * 1.1), cf, c, mat, opts)
-		end
-	end
-	if rng:NextNumber() < 0.3 and not material then -- musgo encima
-		mk(m, "Musgo", BALL, Vector3.new(base * 0.9, base * 0.25, base * 0.8), CFrame.new(p + Vector3.new(0, base * 0.68, 0)), rgb(86, 124, 74), M.LeafyGrass, DECO)
+		-- Parcialmente enterradas: el centro queda 0.2 s sobre el suelo, así nunca flotan
+		local cf = CFrame.new(p + off + Vector3.new(0, s * 0.2, 0)) * CFrame.Angles(0, rng:NextNumber() * 6.28, 0)
+		mk(m, "Piedra", BALL, Vector3.new(s * 1.3, s * 0.85, s * 1.1), cf, tint(color, rng, 0.15), M.SmoothPlastic, opts)
 	end
 	return m
 end
@@ -266,7 +261,7 @@ function WorldProps.pebbles(parent: Instance, p: Vector3, rng: Random, color: Co
 	local m = model(parent, "Guijarros")
 	for _ = 1, rng:NextInteger(3, 6) do
 		local s = rng:NextNumber(0.4, 1.1)
-		mk(m, "Guijarro", BALL, Vector3.new(s * 1.2, s * 0.7, s), CFrame.new(p + Vector3.new(rng:NextNumber(-1.5, 1.5), s * 0.15, rng:NextNumber(-1.5, 1.5))) * CFrame.Angles(0, rng:NextNumber() * 6, 0), tint(color or rgb(140, 134, 128), rng, 0.3), M.Pebble, DECO)
+		mk(m, "Guijarro", BALL, Vector3.new(s * 1.2, s * 0.7, s), CFrame.new(p + Vector3.new(rng:NextNumber(-1.5, 1.5), s * 0.15, rng:NextNumber(-1.5, 1.5))) * CFrame.Angles(0, rng:NextNumber() * 6, 0), tint(color or rgb(200, 205, 215), rng, 0.2), M.SmoothPlastic, DECO)
 	end
 	return m
 end
@@ -287,7 +282,7 @@ function WorldProps.lavaPool(parent: Instance, p: Vector3, radius: number)
 	fire.Parent = lava
 	for i = 1, 6 do
 		local a = i / 6 * math.pi * 2
-		mk(m, "Borde", BLOCK, Vector3.new(radius * 0.7, 1.4, radius * 0.6), CFrame.new(p + Vector3.new(math.cos(a) * (radius + 0.6), 0.5, math.sin(a) * (radius + 0.6))) * CFrame.Angles(0, -a, 0), rgb(35, 30, 32), M.Basalt, DECO)
+		mk(m, "Borde", BLOCK, Vector3.new(radius * 0.7, 1.4, radius * 0.6), CFrame.new(p + Vector3.new(math.cos(a) * (radius + 0.6), 0.5, math.sin(a) * (radius + 0.6))) * CFrame.Angles(0, -a, 0), rgb(150, 70, 80), M.SmoothPlastic, DECO)
 	end
 	return m
 end
@@ -297,7 +292,7 @@ function WorldProps.obsidian(parent: Instance, p: Vector3, rng: Random)
 	for i = 1, rng:NextInteger(2, 4) do
 		local h = rng:NextNumber(3, 8)
 		local o = Vector3.new(rng:NextNumber(-1.5, 1.5), h / 2 - 0.5, rng:NextNumber(-1.5, 1.5))
-		mk(m, "Cristal", BLOCK, Vector3.new(1.2, h, 1.2), CFrame.new(p + o) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber() * 6, rng:NextNumber(-0.3, 0.3)), rgb(25, 20, 35), M.Glass, DECO)
+		mk(m, "Cristal", BLOCK, Vector3.new(1.2, h, 1.2), CFrame.new(p + o) * CFrame.Angles(rng:NextNumber(-0.3, 0.3), rng:NextNumber() * 6, rng:NextNumber(-0.3, 0.3)), rgb(140, 70, 220), M.Glass, DECO)
 	end
 	local glow = mk(m, "Veta", BLOCK, Vector3.new(0.3, 3, 0.3), CFrame.new(p + Vector3.new(0, 1.5, 0)), rgb(255, 90, 30), M.Neon, DECO)
 	addLight(glow, rgb(255, 100, 40), 0.5, 7)
@@ -312,14 +307,14 @@ function WorldProps.pine(parent: Instance, p: Vector3, rng: Random)
 	local m = model(parent, "Pino")
 	local tiers = rng:NextInteger(3, 4)
 	local scale = rng:NextNumber(0.9, 1.5)
-	vcyl(m, "Tronco", 1.4 * scale, 4 * scale, p + Vector3.new(0, 2 * scale, 0), rgb(85, 60, 40), M.WoodPlanks, SOLID_SMALL)
+	vcyl(m, "Tronco", 1.4 * scale, 4 * scale, p + Vector3.new(0, 2 * scale, 0), rgb(176, 118, 70), M.SmoothPlastic, SOLID_SMALL)
 	for i = 1, tiers do
 		local d = (11 - i * 2.4) * scale
 		local y = (3 + (i - 1) * 3) * scale
-		vcyl(m, "Rama", d, 1.4, p + Vector3.new(0, y, 0), tint(rgb(35, 105, 75), rng, 0.2), M.Grass, DECO)
-		vcyl(m, "Nieve", d * 0.78, 0.5, p + Vector3.new(0, y + 0.85, 0), rgb(245, 250, 255), M.Snow, DECO)
+		vcyl(m, "Rama", d, 1.4, p + Vector3.new(0, y, 0), tint(rgb(50, 200, 140), rng, 0.15), M.SmoothPlastic, DECO)
+		vcyl(m, "Nieve", d * 0.78, 0.5, p + Vector3.new(0, y + 0.85, 0), rgb(245, 250, 255), M.SmoothPlastic, DECO)
 	end
-	mk(m, "Punta", BALL, Vector3.new(1.6, 1.6, 1.6) * scale, CFrame.new(p + Vector3.new(0, (3 + tiers * 3) * scale, 0)), rgb(245, 250, 255), M.Snow, DECO)
+	mk(m, "Punta", BALL, Vector3.new(1.6, 1.6, 1.6) * scale, CFrame.new(p + Vector3.new(0, (3 + tiers * 3) * scale, 0)), rgb(245, 250, 255), M.SmoothPlastic, DECO)
 	return m
 end
 
@@ -338,15 +333,15 @@ end
 function WorldProps.snowman(parent: Instance, p: Vector3, rng: Random)
 	local m = model(parent, "Muneco")
 	local white = Color3.new(1, 1, 1)
-	mk(m, "Base", BALL, Vector3.new(4, 4, 4), CFrame.new(p + Vector3.new(0, 2, 0)), white, M.Snow, SOLID_SMALL)
-	mk(m, "Medio", BALL, Vector3.new(3, 3, 3), CFrame.new(p + Vector3.new(0, 5, 0)), white, M.Snow, DECO)
-	mk(m, "Cabeza", BALL, Vector3.new(2.2, 2.2, 2.2), CFrame.new(p + Vector3.new(0, 7.2, 0)), white, M.Snow, DECO)
+	mk(m, "Base", BALL, Vector3.new(4, 4, 4), CFrame.new(p + Vector3.new(0, 2, 0)), white, M.SmoothPlastic, SOLID_SMALL)
+	mk(m, "Medio", BALL, Vector3.new(3, 3, 3), CFrame.new(p + Vector3.new(0, 5, 0)), white, M.SmoothPlastic, DECO)
+	mk(m, "Cabeza", BALL, Vector3.new(2.2, 2.2, 2.2), CFrame.new(p + Vector3.new(0, 7.2, 0)), white, M.SmoothPlastic, DECO)
 	local dir = CFrame.Angles(0, rng:NextNumber() * 6, 0)
 	for _, s in { -0.4, 0.4 } do
 		mk(m, "Ojo", BALL, Vector3.new(0.35, 0.35, 0.35), CFrame.new(p + Vector3.new(0, 7.5, 0)) * dir * CFrame.new(1, 0, s), rgb(20, 20, 25), M.SmoothPlastic, DECO)
 	end
 	mk(m, "Nariz", BLOCK, Vector3.new(1.2, 0.3, 0.3), CFrame.new(p + Vector3.new(0, 7.2, 0)) * dir * CFrame.new(1.4, 0, 0), rgb(255, 140, 30), M.Neon, DECO)
-	vcyl(m, "Sombrero", 1.6, 1.4, p + Vector3.new(0, 8.6, 0), rgb(200, 40, 50), M.Fabric, DECO)
+	vcyl(m, "Sombrero", 1.6, 1.4, p + Vector3.new(0, 8.6, 0), rgb(255, 70, 90), M.SmoothPlastic, DECO)
 	return m
 end
 
@@ -403,7 +398,7 @@ end
 function WorldProps.asteroid(parent: Instance, p: Vector3, rng: Random)
 	local m = model(parent, "Asteroide")
 	local s = rng:NextNumber(5, 14)
-	mk(m, "Roca", BALL, Vector3.new(s, s * rng:NextNumber(0.6, 0.9), s * rng:NextNumber(0.7, 1)), CFrame.new(p) * CFrame.Angles(rng:NextNumber() * 3, rng:NextNumber() * 3, 0), rgb(70, 68, 85), M.Slate, { CanCollide = false, CastShadow = false, CanTouch = false })
+	mk(m, "Roca", BALL, Vector3.new(s, s * rng:NextNumber(0.6, 0.9), s * rng:NextNumber(0.7, 1)), CFrame.new(p) * CFrame.Angles(rng:NextNumber() * 3, rng:NextNumber() * 3, 0), rgb(150, 120, 235), M.SmoothPlastic, { CanCollide = false, CastShadow = false, CanTouch = false })
 	if rng:NextNumber() < 0.5 then
 		local vein = mk(m, "Veta", BALL, Vector3.new(s * 0.35, s * 0.35, s * 0.35), CFrame.new(p + Vector3.new(s * 0.4, s * 0.1, 0)), rgb(120, 80, 255), M.Neon, DECO)
 		addLight(vein, rgb(120, 80, 255), 0.4, s)
@@ -430,7 +425,7 @@ end
 
 function WorldProps.lamp(parent: Instance, p: Vector3, color: Color3)
 	local m = model(parent, "Farola")
-	vcyl(m, "Poste", 0.6, 9, p + Vector3.new(0, 4.5, 0), rgb(55, 58, 68), M.Metal, SOLID_SMALL)
+	vcyl(m, "Poste", 0.6, 9, p + Vector3.new(0, 4.5, 0), rgb(245, 245, 255), M.SmoothPlastic, SOLID_SMALL)
 	local bulb = mk(m, "Luz", BALL, Vector3.new(2, 2, 2), CFrame.new(p + Vector3.new(0, 9.5, 0)), color, M.Neon, DECO)
 	addLight(bulb, color, 1, 24)
 	return m

@@ -37,9 +37,11 @@ PlotUpgradePad.__index = PlotUpgradePad
 
 local notifyRemote = Remotes.getEvent("Notify")
 
-local PLATE_GOOD = Color3.fromRGB(70, 225, 105)
-local PLATE_BAD = Color3.fromRGB(235, 75, 70)
-local PLATE_MAX = Color3.fromRGB(255, 205, 70)
+local PLATE_GOOD = Color3.fromRGB(80, 240, 120)
+local PLATE_BAD = Color3.fromRGB(255, 95, 110)
+local PLATE_MAX = Color3.fromRGB(255, 215, 70)
+local PLATE_FREE = Color3.fromRGB(190, 200, 225) -- parcela sin dueño / datos aún sin cargar
+local PLATE_BASE = Color3.fromRGB(250, 250, 255)
 
 local function notify(player, text: string, kind: string)
 	notifyRemote:FireClient(player, { Text = text, Kind = kind })
@@ -82,7 +84,7 @@ function PlotUpgradePad.makeBillboard(parent: BasePart, offset: Vector3, width: 
 		label.TextScaled = true
 		label.TextColor3 = Color3.new(1, 1, 1)
 		local stroke = Instance.new("UIStroke")
-		stroke.Thickness = 2.5
+		stroke.Thickness = 3
 		stroke.Color = Color3.fromRGB(20, 20, 30)
 		stroke.Parent = label
 		label.Parent = gui
@@ -125,14 +127,29 @@ local function stateOf(self, plot)
 	return plot.Pads[self.Def.Key]
 end
 
--- Texto/colores de la placa según el estado del dueño (monedas, nivel)
+-- Texto/colores de la placa según el estado del dueño (monedas, nivel). Sin dueño o sin datos cargados deja un estado neutro
+-- (la placa y la máquina existen igualmente: solo el texto depende del dueño).
 function PlotUpgradePad:updateGui(plot, data)
 	local st = stateOf(self, plot)
-	local labels = st.PlateLabels
-	if not labels or not plot.Owner or not data then
+	local labels = st and st.PlateLabels
+	if not labels then
 		return
 	end
 	local def = self.Def
+	if not plot.Owner or not data then
+		local idle = if plot.Owner then "loading" else "free"
+		if st.PlateState ~= idle then
+			st.PlateState = idle
+			labels[2].Text = if plot.Owner then "Cargando..." else "Parcela libre"
+			labels[3].Text = if plot.Owner then "" else "Esperando dueño"
+			labels[4].Text = ""
+			labels[4].TextColor3 = PLATE_FREE
+			if st.PlatePad then
+				st.PlatePad.Color = PLATE_FREE
+			end
+		end
+		return
+	end
 	local level = def.getLevel(data)
 	local state
 	if level >= def.Settings.MaxLevel then
@@ -247,9 +264,9 @@ function PlotUpgradePad:buildPlate(plot)
 		p.CastShadow = false
 		return p
 	end
-	disc("PlacaAnillo", 5.8, 0.12, 0.06, def.Accent, Enum.Material.Neon) -- anillo de identidad (naranja fuerza, cian velocidad)
-	disc("PlacaBase", 5.2, 0.35, 0.175, Color3.fromRGB(52, 56, 68), Enum.Material.Concrete)
-	local pad = disc("Placa", 4.2, 0.2, 0.45, PLATE_BAD, Enum.Material.Neon)
+	disc("PlacaAnillo", 6.4, 0.12, 0.06, def.Accent, Enum.Material.Neon) -- anillo de identidad (naranja fuerza, cian velocidad)
+	disc("PlacaBase", 5.6, 0.35, 0.175, PLATE_BASE, Enum.Material.SmoothPlastic)
+	local pad = disc("Placa", 4.4, 0.2, 0.45, PLATE_FREE, Enum.Material.Neon)
 	local burst = Instance.new("ParticleEmitter")
 	burst.Name = "Burst"
 	burst.Rate = 0
@@ -275,7 +292,7 @@ function PlotUpgradePad:buildPlate(plot)
 	end)
 
 	st.PlatePad = pad
-	st.PlateLabels = makeBillboard(trigger, Vector3.new(0, 3.2, 0), 260, 120, 60, 4)
+	st.PlateLabels = makeBillboard(trigger, Vector3.new(0, 3.6, 0), 340, 160, 70, 4)
 	st.PlateLabels[1].Text = def.PlateTitle
 	st.PlateLabels[1].TextColor3 = def.Accent
 end
@@ -332,27 +349,46 @@ function PlotUpgradePad:buildMachine(plot, level: number)
 	end
 
 	-- Cartel sobre la máquina
-	local labels = makeBillboard(focus, Vector3.new(0, 4.2, 0), 230, 80, 70, 2)
+	local labels = makeBillboard(focus, Vector3.new(0, 4.6, 0), 320, 105, 80, 2)
 	labels[1].Text = def.MachineTitle
 	labels[1].TextColor3 = def.Accent
 	labels[2].Text = def.machineCaption(level, stage)
 end
 
--- Reconstruye placa y máquina solo cuando cambia algo (tamaño de la parcela / nivel) y refresca el cartel de la placa
+-- Reconstruye placa y máquina solo cuando cambia algo (tamaño de la parcela / nivel) y refresca el cartel de la placa.
+-- `data` puede ser nil (parcela sin dueño o datos sin cargar): se construye con nivel 0. Cada pieza va en pcall: un fallo
+-- avisa con warn y NO impide construir el resto (ni la otra máquina ni la parcela).
 function PlotUpgradePad:update(plot, data)
 	local st = stateOf(self, plot)
-	local level = self.Def.getLevel(data)
+	if not st then
+		warn(("[PlotUpgradePad] %s: la parcela %s no tiene estado de pad (attach no se ejecutó)"):format(self.Def.Key, plot.Model.Name))
+		return
+	end
+	local level = if data then self.Def.getLevel(data) else 0
 	local sizeKey = plot.Floor.Size.X .. "x" .. plot.Floor.Size.Z
 	if st.PlateKey ~= sizeKey then
-		st.PlateKey = sizeKey
-		self:buildPlate(plot)
+		local ok, err = pcall(self.buildPlate, self, plot)
+		if ok then
+			st.PlateKey = sizeKey
+		else
+			st.PlateKey = nil
+			warn(("[PlotUpgradePad] Falló la placa de la %s en %s: %s"):format(self.Def.MachineName, plot.Model.Name, tostring(err)))
+		end
 	end
 	local machineKey = sizeKey .. ":" .. level
 	if st.MachineKey ~= machineKey then
-		st.MachineKey = machineKey
-		self:buildMachine(plot, level)
+		local ok, err = pcall(self.buildMachine, self, plot, level)
+		if ok then
+			st.MachineKey = machineKey
+		else
+			st.MachineKey = nil
+			warn(("[PlotUpgradePad] Falló la %s de %s: %s"):format(self.Def.MachineName, plot.Model.Name, tostring(err)))
+		end
 	end
-	self:updateGui(plot, data)
+	local ok, err = pcall(self.updateGui, self, plot, data)
+	if not ok then
+		warn(("[PlotUpgradePad] Falló el cartel de la %s en %s: %s"):format(self.Def.MachineName, plot.Model.Name, tostring(err)))
+	end
 end
 
 function PlotUpgradePad:clear(plot)
