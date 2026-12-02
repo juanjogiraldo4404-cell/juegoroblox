@@ -9,6 +9,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Toast = require(script.Parent.Toast)
+local ItemIcon = require(script.Parent.ItemIcon)
 local PanelKit = require(script.Parent.PanelKit)
 local SideBar = require(script.Parent.SideBar)
 local Theme = require(script.Parent.Theme)
@@ -131,14 +132,18 @@ local function addItemRow(parent: Instance, item, order: number, actionText: str
 	stripe.Parent = row
 	Instance.new("UICorner").Parent = stripe
 
-	local width = if actionText then -86 else -14
+	local icon = ItemIcon.new(item.ItemId, UDim2.fromOffset(36, 36))
+	icon.Position = UDim2.fromOffset(9, 2)
+	icon.Parent = row
+
+	local width = if actionText then -126 else -54
 	local title = if count and count > 1 then ("%s  x%d"):format(def.Name, count) else def.Name
-	Theme.rarityText(makeLabel(row, title, UDim2.new(1, width, 0, 20), UDim2.fromOffset(12, 2), rarity.UiColor, 15), rarity.UiColor)
+	Theme.rarityText(makeLabel(row, title, UDim2.new(1, width, 0, 20), UDim2.fromOffset(50, 2), rarity.UiColor, 15), rarity.UiColor)
 	makeLabel(
 		row,
 		("%s · $%s/s"):format(rarity.DisplayName, NumberFormat.format(def.Income)),
 		UDim2.new(1, width, 0, 16),
-		UDim2.fromOffset(12, 21),
+		UDim2.fromOffset(50, 21),
 		INCOME_COLOR,
 		12,
 		Enum.Font.Gotham

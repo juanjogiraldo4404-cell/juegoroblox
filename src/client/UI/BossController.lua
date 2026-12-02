@@ -138,8 +138,11 @@ local function showHit(payload)
 	label.BackgroundTransparency = 1
 	label.Font = Theme.FONT
 	label.TextScaled = true
-	label.Text = "-" .. NumberFormat.format(payload.Damage)
-	label.TextColor3 = if payload.Killed then Color3.fromRGB(255, 225, 90) else Color3.fromRGB(255, 120, 100)
+	label.Text = (if payload.Crit then "¡CRÍTICO! -" else "-") .. NumberFormat.format(payload.Damage)
+	label.TextColor3 = if payload.Killed or payload.Crit then Color3.fromRGB(255, 225, 90) else Color3.fromRGB(255, 120, 100)
+	if payload.Crit then
+		gui.Size = UDim2.fromOffset(240, 70)
+	end
 	label.Parent = gui
 	local stroke = Theme.stroke(label, 3)
 	local info = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)

@@ -160,6 +160,8 @@ Config.BossCombat = {
 	AggroRange = 24, -- distancia (al borde) a la que el jefe golpea a los jugadores
 	DamageFactor = 0.2, -- daño del jugador = Fuerza x DamageFactor (con la Fuerza recomendada de cada zona, ~17 golpes)
 	MinDamage = 5, -- un jugador sin Fuerza no hace 1 de daño (parecía que el botón no funcionaba)
+	CritChance = 0.1, -- probabilidad de golpe crítico
+	CritMultiplier = 2, -- daño del golpe crítico
 	LootDamageShare = 0.1, -- fracción de la vida total que hay que hacer para recibir botín (si nadie llega, el que más)
 }
 

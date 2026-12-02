@@ -1014,6 +1014,30 @@ function WorldBuilder.buildBase(parent: Instance)
 		local z = (if rng:NextNumber() < 0.5 then -1 else 1) * rng:NextNumber(ROAD_HALF + 4, zExt - 10)
 		Props.flower(decor, Vector3.new(rng:NextNumber(plazaEnd + 3, x1 - 3), 0, z), rng)
 	end
+	-- Fuente en el centro de la plaza (entre las parcelas 2 y 3, sin tapar ninguna entrada)
+	local fx, fz = front + 7, 0
+	local upright = CFrame.Angles(0, 0, math.rad(90))
+	Props.part(decor, "FuenteBorde", Enum.PartType.Cylinder, Vector3.new(1.4, 10, 10), CFrame.new(fx, 0.7, fz) * upright, rgb(255, 250, 240), SP)
+	Props.part(decor, "FuenteAgua", Enum.PartType.Cylinder, Vector3.new(0.3, 8.6, 8.6), CFrame.new(fx, 1.25, fz) * upright, rgb(90, 210, 255), M.Glass, { CanCollide = false, CastShadow = false, Transparency = 0.25 })
+	Props.part(decor, "FuentePilar", Enum.PartType.Cylinder, Vector3.new(4, 1.4, 1.4), CFrame.new(fx, 3, fz) * upright, rgb(255, 250, 240), SP)
+	Props.part(decor, "FuenteCuenco", Enum.PartType.Cylinder, Vector3.new(0.8, 4.4, 4.4), CFrame.new(fx, 5, fz) * upright, rgb(255, 225, 120), SP, { CastShadow = false })
+	local spout = Props.part(decor, "FuenteChorro", Enum.PartType.Ball, Vector3.new(1.4, 1.4, 1.4), CFrame.new(fx, 5.8, fz), rgb(140, 230, 255), M.Neon, { CanCollide = false, CastShadow = false, Transparency = 0.2 })
+	local water = Instance.new("ParticleEmitter")
+	water.Color = ColorSequence.new(rgb(170, 235, 255), rgb(90, 200, 255))
+	water.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0.2) })
+	water.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(1, 0.8) })
+	water.Lifetime = NumberRange.new(0.9, 1.2)
+	water.Speed = NumberRange.new(8, 10)
+	water.SpreadAngle = Vector2.new(18, 18)
+	water.Acceleration = Vector3.new(0, -22, 0)
+	water.Rate = 40
+	water.EmissionDirection = Enum.NormalId.Top
+	water.Parent = spout
+	-- Fila de árboles redondos detrás de las parcelas (la franja de césped junto a la pared)
+	for z = -rowHalf + 4, rowHalf - 4, 12 do
+		Props.jungleTree(decor, Vector3.new(x0 + 5, 0, z + rng:NextNumber(-2, 2)), rng)
+	end
+
 	-- Arco de la Base al final de la plaza, donde empieza el camino hacia los jefes
 	local theme = { Pillar = rgb(255, 255, 255), PillarMaterial = SP, Trim = neon }
 	Props.arch(decor, CFrame.lookAt(Vector3.new(plazaEnd + 6, 0, 0), Vector3.new(plazaEnd + 100, 0, 0)), "JEFES", "Sigue el camino para luchar", theme, rgb(255, 140, 190), rgb(120, 110, 255), Config.World.RoadWidth + 6)

@@ -452,6 +452,10 @@ local function onAttack(player, zoneId)
 	lastAttack[player] = now
 
 	local damage = math.max(combat.MinDamage, math.floor(data.Strength * combat.DamageFactor))
+	local crit = math.random() < (combat.CritChance or 0)
+	if crit then
+		damage = math.floor(damage * (combat.CritMultiplier or 2))
+	end
 	damage = math.min(damage, boss.Health) -- el reparto de daño suma exactamente la vida
 	boss.Health -= damage
 	boss.Damage[player] = (boss.Damage[player] or 0) + damage
@@ -466,6 +470,7 @@ local function onAttack(player, zoneId)
 		Damage = damage,
 		Position = BossRange.closestPoint(root.Position, boss.Hitbox) + Vector3.new(0, 3, 0),
 		Killed = boss.Health <= 0,
+		Crit = crit,
 	})
 
 	if boss.Health <= 0 then
