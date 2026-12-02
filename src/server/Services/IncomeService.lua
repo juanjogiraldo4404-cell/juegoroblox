@@ -13,6 +13,8 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local TrainingService = require(script.Parent.TrainingService)
 local TradeLock = require(script.Parent.TradeLock)
+local PassService = require(script.Parent.PassService)
+local Events = require(script.Parent.Events)
 
 local IncomeService = {}
 
@@ -33,16 +35,25 @@ local function itemIncome(item): number
 	return def and def.Income or 0
 end
 
-function IncomeService.getSlots(data): number
-	return Config.Plot.BaseSlots + Config.Plot.SlotsPerRebirth * data.Rebirths
+-- Total de espacios: base + rebirths + pase de espacios
+function IncomeService.getSlots(player, data): number
+	local extra = if PassService.owns(player, "ExtraSlots") then Config.Passes.ExtraSlots.Extra else 0
+	return Config.Plot.BaseSlots + Config.Plot.SlotsPerRebirth * data.Rebirths + extra
 end
 
-function IncomeService.getIncomePerSecond(data): number
+-- Dinero/s base (suma de los objetos colocados, sin multiplicadores)
+function IncomeService.getBaseIncome(data): number
 	local total = 0
 	for _, uid in data.PlotItems do
 		total += itemIncome(data.Inventory[uid])
 	end
 	return total
+end
+
+-- Dinero/s real: base x multiplicadores permanentes (pase x2 Dinero). Es lo que se paga y se muestra.
+function IncomeService.getIncomePerSecond(player, data): number
+	local mult = if PassService.owns(player, "MoneyX2") then Config.Passes.MoneyX2.Multiplier else 1
+	return IncomeService.getBaseIncome(data) * mult
 end
 
 function IncomeService.push(player)
@@ -52,8 +63,8 @@ function IncomeService.push(player)
 		inventoryChanged:FireClient(player, {
 			Inventory = data.Inventory,
 			PlotItems = data.PlotItems,
-			Slots = IncomeService.getSlots(data),
-			IncomePerSecond = IncomeService.getIncomePerSecond(data),
+			Slots = IncomeService.getSlots(player, data),
+			IncomePerSecond = IncomeService.getIncomePerSecond(player, data),
 		})
 	end
 end
@@ -68,7 +79,7 @@ function IncomeService.place(player, uid: string): boolean
 	if not data or not data.Inventory[uid] or indexInPlot(data, uid) then
 		return false
 	end
-	if #data.PlotItems >= IncomeService.getSlots(data) then
+	if #data.PlotItems >= IncomeService.getSlots(player, data) then
 		return false
 	end
 	table.insert(data.PlotItems, uid)
@@ -101,10 +112,11 @@ function IncomeService.addItem(player, item): boolean
 	return placed
 end
 
--- Limpia datos corruptos: Uid colocados inexistentes/duplicados o por encima de los espacios
+-- Limpia datos corruptos: Uid colocados inexistentes/duplicados o por encima de los espacios.
+-- Se ejecuta antes de conocer los pases del jugador, así que admite también los espacios del pase.
 local function sanitize(data)
 	local seen, clean = {}, {}
-	local slots = IncomeService.getSlots(data)
+	local slots = Config.Plot.BaseSlots + Config.Plot.SlotsPerRebirth * data.Rebirths + Config.Passes.ExtraSlots.Extra
 	for _, uid in data.PlotItems do
 		if type(uid) == "string" and data.Inventory[uid] and not seen[uid] and #clean < slots then
 			seen[uid] = true
@@ -145,7 +157,9 @@ local function onAction(player, action, uid)
 	lastAction[player] = now
 
 	if action == "Place" then
-		if not IncomeService.place(player, uid) then
+		if IncomeService.place(player, uid) then
+			Events.progress(player, "Place", 1)
+		else
 			local data = DataService.get(player)
 			if data and data.Inventory[uid] and not indexInPlot(data, uid) then
 				notifyRemote:FireClient(player, { Text = "No hay espacio libre en la parcela", Kind = "Error" })
@@ -168,6 +182,7 @@ function IncomeService.init()
 		IncomeService.push(player)
 	end)
 	actionRemote.OnServerEvent:Connect(onAction)
+	PassService.Changed:Connect(IncomeService.push) -- nuevos espacios / multiplicador de dinero
 	Players.PlayerRemoving:Connect(function(player)
 		lastAction[player] = nil
 	end)
@@ -183,7 +198,7 @@ function IncomeService.init()
 		for _, player in Players:GetPlayers() do
 			local data = DataService.get(player)
 			if data then
-				local income = IncomeService.getIncomePerSecond(data)
+				local income = IncomeService.getIncomePerSecond(player, data)
 				if income > 0 then
 					data.Coins += income
 					TrainingService.syncStats(player)

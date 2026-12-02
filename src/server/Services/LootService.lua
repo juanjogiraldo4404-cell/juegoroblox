@@ -9,15 +9,17 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local BoostService = require(script.Parent.BoostService)
 local IncomeService = require(script.Parent.IncomeService)
+local PassService = require(script.Parent.PassService)
+local Events = require(script.Parent.Events)
 
 local LootService = {}
 
 local lootCinematic = Remotes.getEvent("LootCinematic")
 local rng = Random.new()
 
--- Elige una rareza según Config.getRarityChances(luck)
-function LootService.rollRarity(luck: boolean): string
-	local chances = Config.getRarityChances(luck)
+-- Elige una rareza según Config.getRarityChances(luck, luckPlus)
+function LootService.rollRarity(luck: boolean, luckPlus: boolean?): string
+	local chances = Config.getRarityChances(luck, luckPlus)
 	local roll = rng:NextNumber()
 	local acc = 0
 	for _, rarityId in Config.Rarities.Order do
@@ -37,7 +39,7 @@ function LootService.grant(player, zoneId: string)
 		return nil
 	end
 	local luck = BoostService.isActive(player, "LuckX2")
-	local rarity = LootService.rollRarity(luck)
+	local rarity = LootService.rollRarity(luck, PassService.owns(player, "LuckPlus"))
 	local pool = pools[rarity]
 	local def = pool[rng:NextInteger(1, #pool)]
 
@@ -55,6 +57,9 @@ function LootService.grant(player, zoneId: string)
 		ZoneId = zoneId,
 		Placed = placed,
 	})
+	if Config.Rarities[rarity].CinematicLevel >= 2 then -- Épico o superior (misiones)
+		Events.progress(player, "Epic", 1)
+	end
 	return item, placed
 end
 

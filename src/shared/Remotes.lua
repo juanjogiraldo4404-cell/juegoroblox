@@ -71,6 +71,17 @@ if RunService:IsServer() then
 	Remotes.getEvent("TradeIncomingClear") -- servidor -> cliente: userId del solicitante (caducó/cancelada)
 	Remotes.getEvent("TradeState") -- servidor -> cliente: { Active = false } o el estado completo de la ventana
 	Remotes.getEvent("TradeHistoryChanged") -- servidor -> cliente: lista de últimos trades
+	-- Tienda y pases
+	Remotes.getEvent("PassesChanged") -- servidor -> cliente: { Owned = { [clavePase] = bool }, AutoTrain = bool (activado) }
+	Remotes.getEvent("SetAutoTrain") -- cliente -> servidor: bool (solo con el pase)
+	-- Retención
+	Remotes.getEvent("DailyState") -- servidor -> cliente: { Streak, NextDay, CanClaim, SecondsUntil, Days = { { Day, Text } } }
+	Remotes.getEvent("ClaimDaily") -- cliente -> servidor: sin argumentos
+	Remotes.getEvent("PlaytimeState") -- servidor -> cliente: { Elapsed, Rewards = { { Minutes, Text, Claimed } } }
+	Remotes.getEvent("ClaimPlaytime") -- cliente -> servidor: minutos de la recompensa
+	Remotes.getEvent("RedeemCode") -- cliente -> servidor: texto del código (el resultado llega con Notify)
+	Remotes.getEvent("MissionsChanged") -- servidor -> cliente: { SecondsUntilReset, List = { { Id, Text, Progress, Target, Claimed, RewardText } } }
+	Remotes.getEvent("ClaimMission") -- cliente -> servidor: índice de la misión (1-3)
 end
 
 return Remotes

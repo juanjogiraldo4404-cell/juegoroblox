@@ -1,6 +1,6 @@
 # Ascenso Titán
 
-Simulador de entrenamiento para Roblox escrito en Luau con estructura [Rojo](https://rojo.space). Este repositorio contiene las **Fases 1 a 5**.
+Simulador de entrenamiento para Roblox escrito en Luau con estructura [Rojo](https://rojo.space). Este repositorio contiene las **Fases 1 a 7** (juego completo; solo faltan los pasos manuales de la sección "TODO del usuario").
 
 ## Estructura
 
@@ -98,6 +98,47 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 - **Bloqueo:** mientras un jugador está en un intercambio no puede vender ni hacer rebirth (`TradeLock`). Se cancela si alguien sale, muere o pulsa Cancelar.
 - **Historial:** últimos 20 trades en `data.TradeHistory` (pestaña Historial). Datos en **versión 6**.
 
+## Fase 6 (implementada) - Tienda y monetización
+
+**Developer Products** (`Config.Products`, ids en `0` hasta que los crees): Poción x2 Fuerza y x2 Suerte de 15 / 30 / 60 min a 49 / 89 / 159 R$.
+- `MonetizationService` implementa `MarketplaceService.ProcessReceipt`: **idempotente** (guarda los últimos 100 `PurchaseId` en `data.ProcessedReceipts`), devuelve `NotProcessedYet` si el jugador o su perfil no están cargados, concede con `BoostService.addBoost` (suma tiempo), registra el recibo y **guarda (`DataService.saveNow`) antes de devolver `PurchaseGranted`**. Si el guardado falla devuelve `NotProcessedYet`; el reintento no vuelve a conceder, solo repite el guardado. El tiempo de las pociones solo corre con el jugador conectado.
+
+**Game Passes** (`Config.Passes`, ids en `0`), gestionados por `PassService` (caché de `UserOwnsGamePassAsync` al entrar + `PromptGamePassPurchaseFinished`):
+- **Auto-entrenar:** el servidor entrena solo con el mismo rate limit que el clic manual (`doTrain` compartido). Toggle en el HUD (solo visible con el pase; el estado se guarda en `data.Settings.AutoTrain`).
+- **x2 Dinero:** multiplica el dinero/s en `IncomeService.getIncomePerSecond(player, data)` (lo que se paga y se muestra).
+- **+4 Espacios de parcela:** `IncomeService.getSlots(player, data)` suma base + rebirths + pase; lo usan Inventario, PlotService (pedestales) y TradeService.
+- **Suerte+:** x1.5 a las rarezas Épico o superior; se multiplica con la Poción x2 Suerte (x3 en total) en `Config.getRarityChances(luck, luckPlus)`.
+
+**Tienda** (`ShopPanel`, botón "Tienda" arriba a la derecha): pestañas Pociones (con el tiempo activo de cada poción en vivo) y Pases. Los botones llaman a `PromptProductPurchase` / `PromptGamePassPurchase`; con id 0 el botón muestra "Próximamente" y está desactivado.
+
+## Fase 7 (implementada) - Retención
+
+- **Recompensa diaria** (`DailyService`): racha de 7 días (`Config.Retention.Daily`), una vez por día UTC. Las monedas son `MoneyBase` de la zona más alta descubierta x `CoinsScale` (escalan con el progreso); el día 7 añade una Poción x2 Fuerza de 5 min. Si pasan más de 48 h desde el último cobro, la racha vuelve al día 1; tras el día 7 el ciclo empieza de nuevo.
+- **Tiempo jugado** (`PlaytimeService`): reclamables a los 5, 15, 30 y 60 min de la sesión (no se guardan; se reinician al entrar).
+- **Códigos** (`CodeService`, Remote `RedeemCode`): `Config.Retention.Codes = { CODIGO = { Reward, Expires? } }`. Una vez por jugador (`data.RedeemedCodes`), sin distinguir mayúsculas, con cooldown. Incluidos: `LANZAMIENTO` (Poción x2 Suerte 10 min) y `TITAN` (monedas = MoneyBase x 1000, el coste de una máquina de tu zona).
+- **Misiones diarias** (`MissionService`): 3 distintas al azar del pool `Config.Retention.Missions` (entrenar N veces, derrotar N jefes, conseguir un Épico+, colocar objetos), con progreso y recompensa; se renuevan cada día UTC. El progreso llega por el bus `Events.lua`.
+- **Panel "Recompensas"** (botón arriba a la derecha, con aviso "(!)" si hay algo que cobrar): pestañas Diaria, Tiempo, Misiones y Códigos.
+- **Clasificaciones globales** (`LeaderboardService`, OrderedDataStore): Fuerza máxima total (`data.MaxStrength`, no se pierde al hacer rebirth), Rebirths y Dinero/s. Se escribe y se lee cada 180 s (`Config.Leaderboards.UpdateInterval`). Tableros físicos con `SurfaceGui` (top 10) generados en la Playa; para usar los tuyos crea `Workspace.Leaderboards/<MaxStrength|Rebirths|Income>` (BasePart; el tablero se pinta en su cara trasera, +Z local).
+- **Datos en versión 7** (migración 6 -> 7: `ProcessedReceipts`, `Settings`, `MaxStrength`, `Daily`, `RedeemedCodes`, `Missions`).
+
+## TODO del usuario (pasos manuales)
+
+1. **Sonidos:** subir los mp3 de `assets/sounds/` a Creator Hub y pegar los ids en `Config.Sounds` (ver sección "Sonidos").
+2. **Developer Products:** crear 6 productos en Creator Hub (Monetization > Developer Products) con los precios de `Config.Products` y pegar cada id en su `Id`.
+3. **Game Passes:** crear 4 pases (Auto-entrenar, x2 Dinero, +4 Espacios, Suerte+), ponerles precio y pegar los ids en `Config.Passes`.
+4. **MaxPlayers = 8:** Game Settings > Basic Info (o Studio > Game Settings > Players > Maximum Players). Las 8 parcelas solo alcanzan para 8 jugadores.
+5. **Activar API services** (Game Settings > Security > Enable Studio Access to API Services) para probar DataStore, OrderedDataStore y compras en Studio.
+6. Opcional: cambiar/añadir códigos en `Config.Retention.Codes` y ajustar el balance de recompensas.
+
+## Cómo publicar
+
+1. `rojo serve` y conecta el plugin en Studio (o `rojo build -o AscensoTitan.rbxlx` y abre el archivo).
+2. Rellena los ids (sonidos, productos, pases) y activa API services.
+3. File > Publish to Roblox (primera vez: crea el lugar/experiencia). Los productos y pases deben pertenecer a la misma experiencia.
+4. En Creator Hub: pon MaxPlayers = 8, revisa los pases/productos (activos y con precio) y las restricciones de edad/privacidad.
+5. Prueba en un servidor real con dos cuentas: compras (con el saldo de prueba o un precio mínimo), guardado al salir, intercambios y clasificaciones (tardan hasta 3 min en aparecer).
+6. Pon la experiencia en pública (Game Settings > Permissions).
+
 ## Sonidos
 
 `Config.Sounds` tiene una clave por sonido y todos los ids están en `0`: con id 0 el juego no reproduce nada. Claves: `LootEpic`, `LootLegendary`, `LootMythic`, `LootSecret`, `SecretAnnouncement`, `BossHit`, `BossDefeated`, `Train`, `Purchase`, `Rebirth`.
@@ -113,4 +154,5 @@ Cómo activar un sonido:
 - **Fase 3 (hecha):** jefes, botín por rareza, ingresos por objetos colocados, inventario y cinemáticas (desde Épico).
 - **Fase 4 (hecha):** parcela visual, venta de objetos y rebirth (+2 espacios por rebirth).
 - **Fase 5 (hecha):** intercambios entre jugadores (requiere rebirth >= 1).
-- **Fase 6:** tienda de pociones x2 Fuerza y x2 Suerte (15/30/60 min; el tiempo se pausa al salir) y pases.
+- **Fase 6 (hecha):** tienda de pociones x2 Fuerza y x2 Suerte (15/30/60 min; el tiempo se pausa al salir) y pases.
+- **Fase 7 (hecha):** recompensa diaria, tiempo jugado, códigos, misiones diarias y clasificaciones globales.

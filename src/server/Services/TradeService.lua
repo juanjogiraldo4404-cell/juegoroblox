@@ -407,7 +407,7 @@ local function validateAndMove(session): (boolean, string?)
 			local dx, dy = Config.ItemById[x.ItemId], Config.ItemById[y.ItemId]
 			return (dx and dx.Income or 0) > (dy and dy.Income or 0)
 		end)
-		local slots = IncomeService.getSlots(receiverData)
+		local slots = IncomeService.getSlots(receiver, receiverData)
 		for _, item in moved[receiver] do
 			receiverData.Inventory[item.Uid] = item -- conserva el Uid
 			if #receiverData.PlotItems < slots then

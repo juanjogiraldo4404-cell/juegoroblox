@@ -17,12 +17,15 @@ local TradePanel = require(script.Parent.TradePanel)
 local Confirm = require(script.Parent.Confirm)
 local Sfx = require(script.Parent.Parent.Sfx)
 local BossController = require(script.Parent.BossController)
+local ShopPanel = require(script.Parent.ShopPanel)
+local RewardsPanel = require(script.Parent.RewardsPanel)
+local PassState = require(script.Parent.Parent.PassState)
 
 local HUD = {}
 
 local lastSent = 0
 local lastPointer = nil -- última posición de clic/tap (para el número flotante)
-local strengthLabel, coinsLabel, incomeLabel, trainButton, buttonScale, gui
+local strengthLabel, coinsLabel, incomeLabel, trainButton, buttonScale, gui, autoButton
 
 -- Boosts: segundos restantes recibidos del servidor y momento de recepción (cuenta atrás local)
 local BOOST_LABELS = {
@@ -126,6 +129,14 @@ local function updateBoostLabels()
 	end
 end
 
+-- Toggle Auto-entrenar: solo visible con el pase (el servidor valida y aplica el mismo rate limit)
+local function updateAutoButton()
+	autoButton.Visible = PassState.owns("AutoTrain")
+	local on = PassState.isAutoTrainOn()
+	autoButton.Text = if on then "Auto-entrenar: ON" else "Auto-entrenar: OFF"
+	autoButton.BackgroundColor3 = if on then Color3.fromRGB(50, 160, 80) else Color3.fromRGB(80, 80, 90)
+end
+
 function HUD.init()
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
@@ -187,6 +198,22 @@ function HUD.init()
 		end
 	end)
 
+	autoButton = Instance.new("TextButton")
+	autoButton.Name = "AutoTrainButton"
+	autoButton.AnchorPoint = Vector2.new(1, 0)
+	autoButton.Position = UDim2.new(1, -16, 0, 120)
+	autoButton.Size = UDim2.fromOffset(150, 44)
+	autoButton.TextColor3 = Color3.new(1, 1, 1)
+	autoButton.Font = Enum.Font.GothamBold
+	autoButton.TextSize = 15
+	autoButton.Parent = gui
+	Instance.new("UICorner").Parent = autoButton
+	autoButton.Activated:Connect(function()
+		Remotes.getEvent("SetAutoTrain"):FireServer(not PassState.isAutoTrainOn())
+	end)
+	PassState.Changed:Connect(updateAutoButton)
+	updateAutoButton()
+
 	Toast.init(gui)
 	Confirm.init(gui)
 	ZonePanel.init(gui)
@@ -196,6 +223,8 @@ function HUD.init()
 	RebirthPanel.init(gui)
 	TradePanel.init(gui)
 	BossController.init(gui)
+	ShopPanel.init(gui)
+	RewardsPanel.init(gui)
 end
 
 return HUD

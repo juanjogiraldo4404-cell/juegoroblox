@@ -204,7 +204,7 @@ local function refresh(player)
 	plot.Level = level
 
 	-- Espacios estables: cada Uid conserva su pedestal mientras siga colocado
-	local slots = IncomeService.getSlots(data)
+	local slots = IncomeService.getSlots(player, data)
 	local placed = {}
 	for _, uid in data.PlotItems do
 		placed[uid] = true

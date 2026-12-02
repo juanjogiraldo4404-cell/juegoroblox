@@ -4,15 +4,19 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local BoostService = require(script.Parent.BoostService)
+local PassService = require(script.Parent.PassService)
+local Events = require(script.Parent.Events)
 
 local TrainingService = {}
 
 local trainRemote = Remotes.getEvent("Train")
+local autoTrainRemote = Remotes.getEvent("SetAutoTrain")
 local statsChanged = Remotes.getEvent("StatsChanged")
 
 local lastTrain = {} -- [Player] = os.clock() del último entrenamiento válido
@@ -71,7 +75,8 @@ local function pushStats(player, data, gained)
 	})
 end
 
-local function onTrain(player)
+-- Un entrenamiento (clic manual o auto-entrenar): comparten el mismo rate limit del servidor
+local function doTrain(player)
 	local data = DataService.get(player)
 	if not data then
 		return
@@ -87,9 +92,25 @@ local function onTrain(player)
 
 	local gained = Config.Training.StrengthPerClick * TrainingService.getStrengthMultiplier(player, data)
 	data.Strength += gained
+	if data.Strength > data.MaxStrength then
+		data.MaxStrength = data.Strength -- récord que sobrevive al rebirth (clasificación)
+	end
 
 	updateLeaderstats(player, data)
 	pushStats(player, data, gained)
+	Events.progress(player, "Train", 1)
+end
+
+local function onSetAutoTrain(player, enabled)
+	local data = DataService.get(player)
+	if not data or type(enabled) ~= "boolean" then
+		return
+	end
+	if enabled and not PassService.owns(player, "AutoTrain") then
+		return
+	end
+	data.Settings.AutoTrain = enabled
+	PassService.push(player)
 end
 
 -- Reenvía Fuerza/Monedas al cliente y leaderstats (para otros servicios que cambian datos)
@@ -106,7 +127,23 @@ function TrainingService.init()
 		setupLeaderstats(player, data)
 		pushStats(player, data)
 	end)
-	trainRemote.OnServerEvent:Connect(onTrain)
+	trainRemote.OnServerEvent:Connect(doTrain)
+	autoTrainRemote.OnServerEvent:Connect(onSetAutoTrain)
+	-- Auto-entrenar: mismo ritmo (y mismo rate limit en doTrain) que el clic manual más rápido
+	local acc = 0
+	RunService.Heartbeat:Connect(function(dt)
+		acc += dt
+		if acc < Config.Training.MinCooldown then
+			return
+		end
+		acc = 0
+		for _, player in Players:GetPlayers() do
+			local data = DataService.get(player)
+			if data and data.Settings.AutoTrain and PassService.owns(player, "AutoTrain") then
+				doTrain(player)
+			end
+		end
+	end)
 	Players.PlayerRemoving:Connect(function(player)
 		lastTrain[player] = nil
 	end)

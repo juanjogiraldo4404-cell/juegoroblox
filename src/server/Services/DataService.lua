@@ -12,7 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local DataService = {}
 
-local CURRENT_VERSION = 6
+local CURRENT_VERSION = 7
 
 local function defaultBoosts()
 	local boosts = {}
@@ -36,6 +36,13 @@ local function defaultProfile()
 		DiscoveredZones = { [Config.DefaultZoneId] = true }, -- se descubren al derrotar al jefe de la anterior
 		UnlockedMachines = { [Config.DefaultMachineId] = true },
 		CurrentMachine = Config.DefaultMachineId,
+		-- Fase 6-7
+		ProcessedReceipts = {}, -- últimos PurchaseId (texto) de Developer Products ya concedidos (idempotencia)
+		Settings = { AutoTrain = false }, -- AutoTrain solo se respeta con el pase
+		MaxStrength = 0, -- mayor Fuerza alcanzada (no se pierde al hacer rebirth); clasificación
+		Daily = { Streak = 0, LastClaim = 0 }, -- Streak = último día (1-7) cobrado; LastClaim = os.time() del cobro
+		RedeemedCodes = {}, -- { [CODIGO] = true }
+		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}
 end
 
@@ -82,6 +89,15 @@ local migrations = {
 	-- v5 -> v6: historial de intercambios
 	[5] = function(data)
 		data.TradeHistory = data.TradeHistory or {}
+	end,
+	-- v6 -> v7: monetización y retención (recibos, ajustes, récord de fuerza, racha, códigos, misiones)
+	[6] = function(data)
+		data.ProcessedReceipts = data.ProcessedReceipts or {}
+		data.Settings = data.Settings or { AutoTrain = false }
+		data.MaxStrength = math.max(data.MaxStrength or 0, data.Strength or 0)
+		data.Daily = data.Daily or { Streak = 0, LastClaim = 0 }
+		data.RedeemedCodes = data.RedeemedCodes or {}
+		data.Missions = data.Missions or { Day = 0, List = {} }
 	end,
 }
 
@@ -211,6 +227,11 @@ end
 -- Devuelve la tabla de datos viva del jugador (nil si aún no cargó)
 function DataService.get(player)
 	return profiles[player]
+end
+
+-- false si el perfil es temporal (Studio sin API): nunca se guardará
+function DataService.isPersistent(player): boolean
+	return canSave[player] == true
 end
 
 -- Guardado forzado inmediato (cede hasta terminar). Devuelve true si se guardó (false en perfil temporal o error).

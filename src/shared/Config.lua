@@ -39,10 +39,12 @@ end
 (Config.Rarities :: any).Secreto.UiColor = Color3.fromRGB(235, 235, 235)
 
 -- Probabilidades de la tirada. Con suerte (LuckX2) se multiplican Épico, Legendario, Mítico y Secreto
--- y la diferencia se quita de Común (Raro no cambia).
-function Config.getRarityChances(luck: boolean): { [string]: number }
+-- y la diferencia se quita de Común (Raro no cambia). luckPlus (pase Suerte+) multiplica esas mismas rarezas
+-- por Config.Passes.LuckPlus.Multiplier y se combina por producto con LuckX2.
+function Config.getRarityChances(luck: boolean, luckPlus: boolean?): { [string]: number }
 	local chances: { [string]: number } = {}
-	local multiplier = if luck then Config.Boosts.LuckX2.Multiplier else 1
+	local multiplier = (if luck then Config.Boosts.LuckX2.Multiplier else 1)
+		* (if luckPlus then Config.Passes.LuckPlus.Multiplier else 1)
 	local others = 0
 	for _, rarityId in Config.Rarities.Order do
 		local r: any = (Config.Rarities :: any)[rarityId]
@@ -345,6 +347,113 @@ Config.Trade = {
 	HistorySize = 20, -- últimos trades en data.TradeHistory
 	LogStoreName = "TradeLog", -- DataStore con el registro de trades (si falla, print)
 	ActionCooldown = 0.1,
+}
+
+-- Developer Products (pociones). Id 0 = sin crear: la tienda muestra "Próximamente" y no se puede comprar.
+-- Cada compra suma Minutes x 60 segundos al boost (el tiempo solo corre con el jugador conectado).
+Config.Products = {
+	Order = { "StrengthX2_15", "StrengthX2_30", "StrengthX2_60", "LuckX2_15", "LuckX2_30", "LuckX2_60" },
+	StrengthX2_15 = { Id = 0, Boost = "StrengthX2", Minutes = 15, Price = 49 }, -- TODO: crear en Creator Hub y pegar id
+	StrengthX2_30 = { Id = 0, Boost = "StrengthX2", Minutes = 30, Price = 89 }, -- TODO: crear en Creator Hub y pegar id
+	StrengthX2_60 = { Id = 0, Boost = "StrengthX2", Minutes = 60, Price = 159 }, -- TODO: crear en Creator Hub y pegar id
+	LuckX2_15 = { Id = 0, Boost = "LuckX2", Minutes = 15, Price = 49 }, -- TODO: crear en Creator Hub y pegar id
+	LuckX2_30 = { Id = 0, Boost = "LuckX2", Minutes = 30, Price = 89 }, -- TODO: crear en Creator Hub y pegar id
+	LuckX2_60 = { Id = 0, Boost = "LuckX2", Minutes = 60, Price = 159 }, -- TODO: crear en Creator Hub y pegar id
+}
+Config.ProductById = {} :: { [number]: any } -- [Id de Roblox] = definición (solo ids distintos de 0)
+for _, key in Config.Products.Order do
+	local product: any = (Config.Products :: any)[key]
+	product.Key = key
+	product.Name = ("%s (%d min)"):format(Config.Boosts[product.Boost].DisplayName, product.Minutes)
+	if product.Id ~= 0 then
+		Config.ProductById[product.Id] = product
+	end
+end
+
+-- Game Passes (permanentes). Id 0 = sin crear ("Próximamente").
+Config.Passes = {
+	Order = { "AutoTrain", "MoneyX2", "ExtraSlots", "LuckPlus" },
+	AutoTrain = { -- TODO: crear en Creator Hub y pegar id
+		Id = 0, Name = "Auto-entrenar", Description = "Entrena solo, con el mismo límite de velocidad que el clic manual.",
+	},
+	MoneyX2 = { -- TODO: crear en Creator Hub y pegar id
+		Id = 0, Name = "x2 Dinero", Description = "Duplica para siempre el dinero/s de tus objetos.", Multiplier = 2,
+	},
+	ExtraSlots = { -- TODO: crear en Creator Hub y pegar id
+		Id = 0, Name = "+4 Espacios de parcela", Description = "4 espacios más para colocar objetos.", Extra = 4,
+	},
+	LuckPlus = { -- TODO: crear en Creator Hub y pegar id
+		Id = 0, Name = "Suerte+", Description = "x1.5 de probabilidad en Épico o superior. Se multiplica con la Poción x2 Suerte.", Multiplier = 1.5,
+	},
+}
+Config.PassById = {} :: { [number]: string } -- [Id de Roblox] = clave del pase
+for _, key in Config.Passes.Order do
+	local pass: any = (Config.Passes :: any)[key]
+	pass.Key = key
+	if pass.Id ~= 0 then
+		Config.PassById[pass.Id] = key
+	end
+end
+
+-- Recompensas (retención). Una recompensa es { CoinsScale = n, Boost = "StrengthX2" | "LuckX2", BoostMinutes = m }.
+-- Monedas = MoneyBase de la zona más alta descubierta x CoinsScale (escalan con el progreso del jugador;
+-- una máquina cuesta MoneyBase x 1000 / 3000 / 9000).
+Config.Retention = {
+	-- Racha de 7 días: si pasan más de ResetAfterHours desde el último cobro, la racha vuelve al día 1.
+	-- Se puede cobrar una vez por día UTC.
+	DailyResetAfterHours = 48,
+	Daily = {
+		{ CoinsScale = 100 },
+		{ CoinsScale = 150 },
+		{ CoinsScale = 200 },
+		{ CoinsScale = 300 },
+		{ CoinsScale = 400 },
+		{ CoinsScale = 600 },
+		{ CoinsScale = 1000, Boost = "StrengthX2", BoostMinutes = 5 }, -- día 7
+	},
+	-- Por tiempo jugado en la sesión actual (no se guarda: se reinicia al entrar)
+	Playtime = {
+		{ Minutes = 5, CoinsScale = 50 },
+		{ Minutes = 15, CoinsScale = 150 },
+		{ Minutes = 30, CoinsScale = 300 },
+		{ Minutes = 60, CoinsScale = 600 },
+	},
+	-- Misiones diarias (UTC): cada jugador recibe MissionsPerDay distintas del pool.
+	-- Type: Train (entrenamientos), Boss (jefes derrotados con botín), Epic (objetos Épico o superior), Place (objetos colocados a mano)
+	MissionsPerDay = 3,
+	Missions = {
+		{ Id = "Train100", Type = "Train", Target = 100, Text = "Entrena %d veces", Reward = { CoinsScale = 100 } },
+		{ Id = "Train500", Type = "Train", Target = 500, Text = "Entrena %d veces", Reward = { CoinsScale = 250 } },
+		{ Id = "Boss2", Type = "Boss", Target = 2, Text = "Derrota %d jefes", Reward = { CoinsScale = 150 } },
+		{ Id = "Boss5", Type = "Boss", Target = 5, Text = "Derrota %d jefes", Reward = { CoinsScale = 400 } },
+		{ Id = "Epic1", Type = "Epic", Target = 1, Text = "Consigue %d objeto Épico o superior", Reward = { CoinsScale = 300, Boost = "LuckX2", BoostMinutes = 5 } },
+		{ Id = "Place3", Type = "Place", Target = 3, Text = "Coloca %d objetos en tu parcela", Reward = { CoinsScale = 80 } },
+		{ Id = "Place8", Type = "Place", Target = 8, Text = "Coloca %d objetos en tu parcela", Reward = { CoinsScale = 200 } },
+	},
+	-- Códigos canjeables una vez por jugador. Expires (opcional) = timestamp UTC (os.time) tras el cual dejan de valer.
+	-- Los códigos se escriben en mayúsculas aquí; el jugador puede usar cualquier capitalización.
+	Codes = {
+		LANZAMIENTO = { Reward = { Boost = "LuckX2", BoostMinutes = 10 } },
+		TITAN = { Reward = { CoinsScale = 1000 } },
+		-- EJEMPLO = { Reward = { CoinsScale = 500 }, Expires = 1893456000 }, -- caduca el 2030-01-01 UTC
+	},
+	CodeCooldown = 1.5, -- segundos mínimos entre intentos de canje de un jugador
+}
+Config.MissionById = {} :: { [string]: any }
+for _, mission in Config.Retention.Missions do
+	Config.MissionById[(mission :: any).Id] = mission
+end
+
+-- Clasificaciones globales (OrderedDataStore). Se actualizan cada UpdateInterval segundos y se pintan
+-- en tableros físicos (SurfaceGui) en la Playa.
+Config.Leaderboards = {
+	UpdateInterval = 180, -- segundos (2-5 min)
+	Size = 10, -- puestos mostrados
+	Boards = {
+		{ Id = "MaxStrength", Title = "Fuerza máxima", StoreName = "AscensoTitan_LB_MaxStrength_v1" },
+		{ Id = "Rebirths", Title = "Rebirths", StoreName = "AscensoTitan_LB_Rebirths_v1" },
+		{ Id = "Income", Title = "Dinero/s", StoreName = "AscensoTitan_LB_Income_v1" },
+	},
 }
 
 -- Datos

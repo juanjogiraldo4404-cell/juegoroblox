@@ -8,6 +8,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Confirm = require(script.Parent.Confirm)
+local PassState = require(script.Parent.Parent.PassState)
 
 local RebirthPanel = {}
 
@@ -45,6 +46,7 @@ local function rebuild()
 	local zone = Config.ZoneById[req.BossZoneId]
 	local bonus = Config.Rebirth.StrengthBonusPerRebirth
 	local slotsNow = Config.Plot.BaseSlots + Config.Plot.SlotsPerRebirth * n
+		+ (if PassState.owns("ExtraSlots") then Config.Passes.ExtraSlots.Extra else 0)
 
 	local checks = {
 		{ stats.Coins >= req.Coins, ("Monedas: %s / %s"):format(NumberFormat.format(stats.Coins), NumberFormat.format(req.Coins)) },
@@ -166,6 +168,7 @@ function RebirthPanel.init(gui: ScreenGui)
 			rebuild()
 		end
 	end)
+	PassState.Changed:Connect(rebuild)
 	Remotes.getEvent("StatsChanged").OnClientEvent:Connect(function(payload)
 		if type(payload) == "table" then
 			stats = payload
