@@ -45,6 +45,9 @@
     },
     "Workspace": {
       "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": false
+      },
       "Terrain": {
         "$className": "Terrain",
         "$properties": {
