@@ -110,7 +110,7 @@ local function makeScroll(parent: Instance, position: UDim2, size: UDim2)
 end
 
 -- Fila de objeto con color de rareza y dinero/s. actionText/onAction opcionales.
-local function addItemRow(parent: Instance, item, order: number, actionText: string?, actionColor: Color3?, onAction)
+local function addItemRow(parent: Instance, item, order: number, actionText: string?, actionColor: Color3?, onAction, count: number?)
 	local def = Config.ItemById[item.ItemId]
 	local rarity = Config.Rarities[item.Rarity]
 	if not def or not rarity then
@@ -132,7 +132,8 @@ local function addItemRow(parent: Instance, item, order: number, actionText: str
 	Instance.new("UICorner").Parent = stripe
 
 	local width = if actionText then -86 else -14
-	Theme.rarityText(makeLabel(row, def.Name, UDim2.new(1, width, 0, 20), UDim2.fromOffset(12, 2), rarity.UiColor, 15), rarity.UiColor)
+	local title = if count and count > 1 then ("%s  x%d"):format(def.Name, count) else def.Name
+	Theme.rarityText(makeLabel(row, title, UDim2.new(1, width, 0, 20), UDim2.fromOffset(12, 2), rarity.UiColor, 15), rarity.UiColor)
 	makeLabel(
 		row,
 		("%s · $%s/s"):format(rarity.DisplayName, NumberFormat.format(def.Income)),
@@ -360,10 +361,22 @@ local function rebuildTrade()
 		end
 		return a.Uid < b.Uid
 	end)
-	for i, item in items do
-		addItemRow(refs.InvList, item, i, if locked then nil else "Añadir", GREEN, function()
-			Remotes.getEvent("TradeAction"):FireServer("Add", item.Uid)
-		end)
+	-- Agrupados (mismo objeto y rareza) para no crear cientos de filas: "Añadir" ofrece uno del grupo cada vez
+	local groups, order = {}, {}
+	for _, item in items do
+		local key = item.ItemId .. "|" .. item.Rarity
+		local group = groups[key]
+		if not group then
+			group = { Uids = {}, Item = item }
+			groups[key] = group
+			table.insert(order, group)
+		end
+		table.insert(group.Uids, item.Uid)
+	end
+	for i, group in order do
+		addItemRow(refs.InvList, group.Item, i, if locked then nil else "Añadir", GREEN, function()
+			Remotes.getEvent("TradeAction"):FireServer("Add", group.Uids[1])
+		end, #group.Uids)
 	end
 	updateStatus()
 end

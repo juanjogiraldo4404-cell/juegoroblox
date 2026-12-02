@@ -403,15 +403,26 @@ local function refresh(player)
 
 	updateMachines(plot, data)
 
-	-- Reconstrucción de pedestales e ítems
-	plot.Content:ClearAllChildren()
+	-- Reconstrucción de pedestales e ítems SOLO si cambió algo visible (tamaño, espacios u objeto de algún pedestal):
+	-- el loot nuevo va al inventario, vender, amigos o pases llaman aquí y no deben recrear (y replicar) la parcela.
 	local floor = plot.Floor
-	local positions, spacing = pedestalLayout(floor.Size, slots)
-	local width = math.max(3, spacing * 0.6)
 	local itemAt = {}
 	for uid, index in plot.SlotOf do
 		itemAt[index] = data.Inventory[uid]
 	end
+	local keyParts = { tostring(floor.Size), tostring(floor.CFrame.Position), tostring(slots) }
+	for index = 1, slots do
+		local item = itemAt[index]
+		keyParts[#keyParts + 1] = if item then item.ItemId .. ":" .. item.Rarity else "-"
+	end
+	local contentKey = table.concat(keyParts, "|")
+	if plot.ContentKey == contentKey and #plot.Content:GetChildren() > 0 then
+		return
+	end
+	plot.ContentKey = contentKey
+	plot.Content:ClearAllChildren()
+	local positions, spacing = pedestalLayout(floor.Size, slots)
+	local width = math.max(3, spacing * 0.6)
 	for index, pos in positions do
 		local pedestalCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + PEDESTAL_HEIGHT / 2, pos.Y)
 		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, SP, plot.Content)
@@ -614,6 +625,7 @@ local function release(player)
 		player.RespawnLocation = nil
 	end
 	plot.Content:ClearAllChildren()
+	plot.ContentKey = nil
 	setOwnerVisuals(plot)
 	updateMachines(plot, nil) -- la máquina NO se borra: vuelve a nivel 0 y a cartel neutro
 end
