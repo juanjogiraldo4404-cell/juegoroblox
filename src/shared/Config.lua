@@ -81,7 +81,9 @@ Config.World = {
 	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
 	WallColor = Color3.fromRGB(96, 196, 104), -- color único de la pared que rodea el mapa (cámbialo a tu gusto)
 	StartingCoins = 200, -- monedas al empezar y tras cada rebirth (alcanzan para la primera mejora de cada máquina)
-	WallHeight = 70, -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
+	WallHeight = 70,
+	DecorLights = false, -- luces de la decoración (setas, cristales, lava...): apagadas = más FPS, sobre todo en móvil
+	DecorDensity = 0.8, -- multiplicador de la cantidad de decoración repartida (1 = toda; menos = más fluido) -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
 }
 
 -- Zonas ordenadas por progresión. Son de libre recorrido: no hay barreras. Una zona se "descubre"

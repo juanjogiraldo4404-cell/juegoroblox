@@ -2,6 +2,9 @@
 -- Constructores de props del mapa generado por código (árboles, rocas, nubes, máquinas, arcos...).
 -- Todo anclado; la decoración pequeña no proyecta sombra y el follaje no colisiona (rendimiento).
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage.Shared.Config)
+
 local WorldProps = {}
 
 local Smooth = Enum.SurfaceType.Smooth
@@ -90,7 +93,12 @@ local function tint(color: Color3, rng: Random, amount: number): Color3
 	return Color3.new(math.clamp(color.R * k, 0, 1), math.clamp(color.G * k, 0, 1), math.clamp(color.B * k, 0, 1))
 end
 
+-- Luces de la decoración: desactivadas por defecto (Config.World.DecorLights). De día casi no se ven y cada
+-- PointLight cuesta rendimiento en todos los clientes (sobre todo en móvil). Devuelve nil si están desactivadas.
 local function addLight(part: BasePart, color: Color3, brightness: number, range: number)
+	if not Config.World.DecorLights then
+		return nil
+	end
 	local light = Instance.new("PointLight")
 	light.Color = color
 	light.Brightness = brightness

@@ -193,6 +193,7 @@ end
 -- Llama fn(Vector3 suelo) en `count` posiciones libres. zMin/zMax limitan |z| (por defecto la zona jugable).
 -- La altura sale de las colinas registradas (el suelo es plano en y = 0).
 local function scatter(ctx, count: number, fn, zAbsMin: number?, zAbsMax: number?)
+	count = math.max(1, math.floor(count * (Config.World.DecorDensity or 1) + 0.5))
 	local rng = ctx.Rng
 	local placed, tries = 0, 0
 	while placed < count and tries < count * 16 do
