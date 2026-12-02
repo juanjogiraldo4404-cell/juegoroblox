@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -23,7 +24,11 @@ local ENTER_RADIUS = 4.5 -- distancia al centro del banco para tumbarse
 local STILL_TIME = 0.5 -- segundos quieto junto al banco antes de tumbarse
 local HUSS_COLORS = { Color3.fromRGB(255, 170, 40), Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 230, 70) }
 
+local REENTER_COOLDOWN = 1.5 -- segundos tras levantarte antes de poder tumbarte otra vez
 local active = false
+local cooldownUntil = 0
+local exitButton: TextButton? = nil
+local controls = nil -- ControlModule del PlayerModule (lee WASD / joystick aunque el personaje esté anclado)
 local stillSince = nil
 local repStart = 0
 local repSent = false
@@ -155,10 +160,19 @@ local function stop(standUp: boolean)
 		end
 	end
 	for _, j in s.Joints do
-		if j.Motor.Parent then
-			j.Motor.C0 = j.C0
+		if j.Target.Parent then
+			pcall(function()
+				j.Target[j.Prop] = j.Base
+			end)
 		end
 	end
+	if s.Animate and s.Animate.Parent then
+		s.Animate.Enabled = true
+	end
+	if exitButton then
+		exitButton.Visible = false
+	end
+	cooldownUntil = os.clock() + REENTER_COOLDOWN
 	if standUp and s.Root.Parent then
 		s.Root.Anchored = false
 		s.Humanoid.PlatformStand = false
@@ -193,7 +207,15 @@ local function step()
 		stop(false)
 		return
 	end
-	local wantsToMove = humanoid.MoveDirection.Magnitude > 0.1 or humanoid.Jump
+	-- Con el personaje anclado MoveDirection/Jump pueden quedarse a 0: se lee también la entrada del ControlModule
+	local moveVector = Vector3.zero
+	if controls then
+		local ok, v = pcall(controls.GetMoveVector, controls)
+		if ok and typeof(v) == "Vector3" then
+			moveVector = v
+		end
+	end
+	local wantsToMove = humanoid.MoveDirection.Magnitude > 0.1 or humanoid.Jump or moveVector.Magnitude > 0.1
 
 	if active then
 		if wantsToMove or not session or not session.Root.Parent then
@@ -215,10 +237,13 @@ local function step()
 			return
 		end
 		stillSince = stillSince or os.clock()
-		if os.clock() - stillSince < STILL_TIME then
+		if os.clock() - stillSince < STILL_TIME or os.clock() < cooldownUntil then
 			return
 		end
 		start(character, humanoid, root, plot, origin)
+		if exitButton then
+			exitButton.Visible = true
+		end
 	end
 
 	-- Ciclo de una repetición: arriba (t = 0) -> barra al pecho (t = 0.5) -> empuje arriba (t = 1)
@@ -267,7 +292,62 @@ local function step()
 	end
 end
 
+local function createExitButton()
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "PressBanca"
+	gui.ResetOnSpawn = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+	local button = Instance.new("TextButton")
+	button.AnchorPoint = Vector2.new(0.5, 1)
+	button.Position = UDim2.new(0.5, 0, 1, -110)
+	button.Size = UDim2.fromOffset(200, 54)
+	button.BackgroundColor3 = Color3.fromRGB(255, 90, 80)
+	button.Font = Enum.Font.FredokaOne
+	button.TextSize = 26
+	button.TextColor3 = Color3.new(1, 1, 1)
+	button.Text = "⬆ Levantarse"
+	button.Visible = false
+	button.Parent = gui
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 14)
+	corner.Parent = button
+	local stroke = Instance.new("UIStroke")
+	stroke.Thickness = 3
+	stroke.Color = Color3.fromRGB(90, 20, 20)
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	stroke.Parent = button
+	button.Activated:Connect(function()
+		stop(true)
+	end)
+	exitButton = button
+end
+
 function MachineTraining.init()
+	task.spawn(function()
+		local ok, module = pcall(function()
+			return require(player:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule", 10))
+		end)
+		if ok and module and module.GetControls then
+			controls = module:GetControls()
+		end
+	end)
+	pcall(createExitButton)
+	-- Saltar (espacio o botón de salto del móvil) o WASD/flechas te levantan
+	UserInputService.JumpRequest:Connect(function()
+		if active then
+			stop(true)
+		end
+	end)
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if not active or processed then
+			return
+		end
+		local k = input.KeyCode
+		if k == Enum.KeyCode.W or k == Enum.KeyCode.A or k == Enum.KeyCode.S or k == Enum.KeyCode.D or k == Enum.KeyCode.Space
+			or k == Enum.KeyCode.Up or k == Enum.KeyCode.Down or k == Enum.KeyCode.Left or k == Enum.KeyCode.Right then
+			stop(true)
+		end
+	end)
 	RunService.RenderStepped:Connect(step)
 	player.CharacterRemoving:Connect(function()
 		stop(false)
