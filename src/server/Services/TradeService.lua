@@ -404,6 +404,8 @@ local function validateAndMove(session): (boolean, string?)
 		local receiver, receiverData = otherOf(session, entry[1]), entry[1] == a and dataB or dataA
 		for _, item in moved[receiver] do
 			receiverData.Inventory[item.Uid] = item -- conserva el Uid; va al inventario (el jugador decide qué colocar)
+			receiverData.Discovered = receiverData.Discovered or {}
+			receiverData.Discovered[item.ItemId] = true -- cuenta para el Índice
 		end
 	end
 

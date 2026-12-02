@@ -306,6 +306,43 @@ Config.PlotVisuals = {
 	Secreto = { Shape = Enum.PartType.Ball, Material = Enum.Material.Glass, Size = 3.4 },
 }
 
+-- Índice (colección): cada objeto encontrado se marca. Completar los objetos de una zona (sin contar los Secretos,
+-- que son casi imposibles) da +BonusPerZone de dinero/s para siempre.
+Config.Index = { BonusPerZone = 0.1 }
+
+-- Objetos que cuentan para completar el índice de una zona (todos menos Secreto)
+function Config.indexItemsOf(zoneId: string): { any }
+	local list = {}
+	for _, rarityId in Config.Rarities.Order do
+		if rarityId ~= "Secreto" then
+			for _, item in Config.ItemsByZoneRarity[zoneId][rarityId] do
+				table.insert(list, item)
+			end
+		end
+	end
+	return list
+end
+
+function Config.isIndexZoneComplete(discovered, zoneId: string): boolean
+	for _, item in Config.indexItemsOf(zoneId) do
+		if not discovered[item.Id] then
+			return false
+		end
+	end
+	return true
+end
+
+-- Multiplicador de dinero por zonas del índice completadas
+function Config.getIndexMultiplier(discovered): number
+	local n = 0
+	for _, zone in Config.Zones do
+		if Config.isIndexZoneComplete(discovered or {}, zone.Id) then
+			n += 1
+		end
+	end
+	return 1 + n * Config.Index.BonusPerZone
+end
+
 -- Venta de objetos del almacén: dinero/s x SellSeconds
 Config.SellSeconds = 60
 

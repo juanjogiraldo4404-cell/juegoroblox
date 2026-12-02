@@ -59,10 +59,26 @@ function IncomeService.getFriendMultiplier(player): number
 	return 1 + n * fb.PerFriend
 end
 
--- Dinero/s real: base x multiplicadores (pase x2 Dinero, amigos). Es lo que se paga y se muestra.
+-- Dinero/s real: base x multiplicadores (pase x2 Dinero, amigos, Índice). Es lo que se paga y se muestra.
 function IncomeService.getIncomePerSecond(player, data): number
 	local mult = if PassService.owns(player, "MoneyX2") then Config.Passes.MoneyX2.Multiplier else 1
-	return IncomeService.getBaseIncome(data) * mult * IncomeService.getFriendMultiplier(player)
+	return IncomeService.getBaseIncome(data) * mult * IncomeService.getFriendMultiplier(player) * Config.getIndexMultiplier(data.Discovered)
+end
+
+-- Marca un objeto en el Índice. Si con él se completa una zona, avisa (+dinero/s).
+function IncomeService.discover(player, data, itemId: string)
+	data.Discovered = data.Discovered or {}
+	if data.Discovered[itemId] then
+		return
+	end
+	data.Discovered[itemId] = true
+	local def = Config.ItemById[itemId]
+	if def and def.Rarity ~= "Secreto" and Config.isIndexZoneComplete(data.Discovered, def.ZoneId) then
+		notifyRemote:FireClient(player, {
+			Text = ("📖 ¡Índice de %s completado! +%d%% de dinero para siempre"):format(Config.ZoneById[def.ZoneId].Name, math.floor(Config.Index.BonusPerZone * 100 + 0.5)),
+			Kind = "Success",
+		})
+	end
 end
 
 -- Recalcula los amigos conectados de todos (IsFriendsWith hace una petición web: se cachea y se protege con pcall)
@@ -112,6 +128,7 @@ function IncomeService.push(player)
 			Slots = IncomeService.getSlots(player, data),
 			IncomePerSecond = IncomeService.getIncomePerSecond(player, data),
 			AutoSell = data.Settings and data.Settings.AutoSell or {},
+			Discovered = data.Discovered or {},
 		})
 	end
 end
@@ -195,12 +212,14 @@ function IncomeService.addItem(player, item): (boolean, number?)
 	if not data then
 		return false
 	end
+	IncomeService.discover(player, data, item.ItemId)
 	-- Auto-vender: si el jugador marcó esta rareza, se vende al instante y no entra al inventario
 	local autoSell = data.Settings and data.Settings.AutoSell
 	if autoSell and autoSell[item.Rarity] and AUTO_SELLABLE[item.Rarity] then
 		local price = itemIncome(item) * Config.SellSeconds
 		data.Coins += price
 		TrainingService.syncStats(player)
+		IncomeService.push(player)
 		return false, price
 	end
 	-- El loot va al inventario: el jugador decide qué colocar en su parcela (panel de inventario)

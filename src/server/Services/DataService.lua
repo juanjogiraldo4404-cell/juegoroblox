@@ -12,7 +12,7 @@ local Config = require(ReplicatedStorage.Shared.Config)
 
 local DataService = {}
 
-local CURRENT_VERSION = 10
+local CURRENT_VERSION = 11
 
 local function defaultBoosts()
 	local boosts = {}
@@ -42,6 +42,7 @@ local function defaultProfile()
 		RedeemedCodes = {}, -- { [CODIGO] = true }
 		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela, la única máquina (se reinicia con el rebirth)
 		SpeedMachineLevel = 0, -- nivel de la máquina de velocidad (cinta) de la parcela (se reinicia con el rebirth)
+		Discovered = {}, -- { [ItemId] = true } objetos encontrados alguna vez (Índice)
 		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}
 end
@@ -110,6 +111,16 @@ local migrations = {
 	-- v9 -> v10: máquina de velocidad de la parcela
 	[9] = function(data)
 		data.SpeedMachineLevel = 0
+	end,
+	-- v10 -> v11: Índice de objetos (se rellena con lo que ya tiene el jugador)
+	[10] = function(data)
+		local discovered = data.Discovered or {}
+		for _, item in pairs(data.Inventory or {}) do
+			if type(item) == "table" and type(item.ItemId) == "string" then
+				discovered[item.ItemId] = true
+			end
+		end
+		data.Discovered = discovered
 	end,
 }
 
