@@ -598,6 +598,36 @@ end
 -- API
 -- ---------------------------------------------------------------------------
 
+-- Fila de decoración al pie de las paredes (a ambos lados), con el estilo de cada zona: así los bordes del mapa no
+-- quedan vacíos. Evita la arena del jefe. En el Cielo y el Espacio (islas) va algo más adentro, sobre la isla.
+local WALL_FOOT = {
+	Playa = function(d, p, rng) if rng:NextNumber() < 0.6 then Props.palm(d, p, rng) else Props.bush(d, p, rng, rgb(90, 214, 110)) end end,
+	Selva = function(d, p, rng) if rng:NextNumber() < 0.7 then Props.jungleTree(d, p, rng) else Props.bush(d, p, rng) end end,
+	Volcan = function(d, p, rng) if rng:NextNumber() < 0.6 then Props.obsidian(d, p, rng) else Props.rock(d, p, rng, rgb(255, 150, 120)) end end,
+	Glaciar = function(d, p, rng) if rng:NextNumber() < 0.7 then Props.pine(d, p, rng) else Props.iceCrystal(d, p, rng) end end,
+	Cielo = function(d, p, rng) if rng:NextNumber() < 0.6 then Props.bush(d, p, rng, rgb(255, 190, 225)) else Props.flower(d, p, rng) end end,
+	Espacio = function(d, p, rng) Props.neonCrystal(d, p, rng, if rng:NextNumber() < 0.5 then rgb(190, 110, 255) else rgb(90, 210, 255)) end,
+}
+
+local function decorWallFoot(ctx)
+	local fn = WALL_FOOT[ctx.Zone.Id]
+	if not fn then
+		return
+	end
+	local rng = Random.new(SEED + ctx.Index * 313)
+	local zEdge = if ctx.Theme.Floating then 76 else 88
+	for x = ctx.X0 + 6, ctx.X1 - 6, 11 do
+		for _, side in { -1, 1 } do
+			local px = x + rng:NextNumber(-3, 3)
+			local pz = side * (zEdge - rng:NextNumber(0, 5))
+			local dx, dz = px - ctx.XB, pz - ctx.ArenaZ
+			if dx * dx + dz * dz > (ARENA_R + 8) ^ 2 then
+				fn(ctx.Decor, Vector3.new(px, 0, pz), rng)
+			end
+		end
+	end
+end
+
 -- Genera el tramo de la zona `index` dentro de `folder` (Workspace.Zones/<Id>). Crea Platform (invisible), Start y
 -- BossSpawn (centro de la arena del jefe), contrato de ZoneService/BossService.
 function WorldBuilder.populateZone(index: number, folder: Folder)
@@ -613,6 +643,7 @@ function WorldBuilder.populateZone(index: number, folder: Folder)
 	buildStartPad(ctx, start.Position)
 	buildArch(ctx)
 	DECOR[ctx.Zone.Id](ctx)
+	decorWallFoot(ctx)
 end
 
 
@@ -635,10 +666,22 @@ function WorldBuilder.buildTransitions()
 	end
 end
 
--- Límite del mapa: una PARED lisa de un solo color (Config.World.WallColor) que rodea TODO el mapa (Base + zonas), sin
+-- Límite del mapa: una PARED lisa que rodea TODO el mapa (Base + zonas), pintada en cada tramo con el color de su zona
+-- (WALL_COLORS) y con un remate más claro arriba, sin
 -- Terrain ni montañas realistas. La zona jugable es x in [xMin, xMax], |z| <= WALL_Z. La pared visible es sólida y
 -- encima lleva una pared invisible muy alta para que nadie la salte. Pocas Parts grandes = mapa ligero y nítido.
-local WALL_Z = 96 -- cara interior de la pared (las parcelas llegan a |z| = 84 y el camino a 20)
+local WALL_Z = 96 -- cara interior de la pared (las parcelas llegan a |z| = 94 y el camino a 20)
+
+-- Color de la pared en cada tramo (tono vivo de la zona, algo más oscuro que su suelo para que destaque)
+local WALL_COLORS = {
+	Base = rgb(96, 196, 104),
+	Playa = rgb(244, 196, 110),
+	Selva = rgb(52, 168, 84),
+	Volcan = rgb(214, 74, 58),
+	Glaciar = rgb(130, 200, 255),
+	Cielo = rgb(255, 176, 220),
+	Espacio = rgb(92, 62, 190),
+}
 
 function WorldBuilder.buildBoundary(parent: Instance)
 	terrain:Clear() -- por si el lugar guardaba Terrain de versiones anteriores (montañas)
@@ -654,17 +697,31 @@ function WorldBuilder.buildBoundary(parent: Instance)
 	local lenX = xMax - xMin + 2 * T
 	local cxm = (xMin + xMax) / 2
 	local yBottom = -20 -- baja por debajo del suelo (las islas del Cielo/Espacio están más bajas)
-	local function wall(name: string, size: Vector3, position: Vector3)
-		local w = Props.part(folder, name, Enum.PartType.Block, size, CFrame.new(position), color, SP, { CastShadow = false })
-		w.CanCollide = true
-		return w
-	end
 	local hVis = height - yBottom
 	local yVis = yBottom + hVis / 2
-	wall("ParedNorte", Vector3.new(lenX, hVis, T), Vector3.new(cxm, yVis, WALL_Z + T / 2))
-	wall("ParedSur", Vector3.new(lenX, hVis, T), Vector3.new(cxm, yVis, -WALL_Z - T / 2))
-	wall("ParedOeste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMin - T / 2, yVis, 0))
-	wall("ParedEste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMax + T / 2, yVis, 0))
+	local function wall(name: string, size: Vector3, position: Vector3, wallColor: Color3)
+		local w = Props.part(folder, name, Enum.PartType.Block, size, CFrame.new(position), wallColor, SP, { CastShadow = false })
+		w.CanCollide = true
+		-- Franja más clara arriba (remate cartoon), sin colisión
+		local trim = Props.part(folder, name .. "Remate", Enum.PartType.Block, Vector3.new(size.X + 0.4, 2, size.Z + 0.4), CFrame.new(position + Vector3.new(0, size.Y / 2 + 1, 0)), wallColor:Lerp(Color3.new(1, 1, 1), 0.45), SP, { CastShadow = false, CanCollide = false })
+		trim.CanQuery = false
+		return w
+	end
+	-- Norte y sur: un tramo por zona con el color de esa zona (la Base con el suyo)
+	local segments = { { x0 = xMin - T, x1 = Config.World.BaseLength, color = WALL_COLORS.Base } }
+	for i, zone in Config.Zones do
+		local x0 = Config.getZoneX0(i)
+		local x1 = if i == #Config.Zones then xMax + T else Config.getZoneX0(i + 1)
+		table.insert(segments, { x0 = x0, x1 = x1, color = WALL_COLORS[zone.Id] or color })
+	end
+	for i, seg in segments do
+		local len = seg.x1 - seg.x0
+		local cx = (seg.x0 + seg.x1) / 2
+		wall("ParedNorte" .. i, Vector3.new(len, hVis, T), Vector3.new(cx, yVis, WALL_Z + T / 2), seg.color)
+		wall("ParedSur" .. i, Vector3.new(len, hVis, T), Vector3.new(cx, yVis, -WALL_Z - T / 2), seg.color)
+	end
+	wall("ParedOeste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMin - T / 2, yVis, 0), WALL_COLORS.Base)
+	wall("ParedEste", Vector3.new(T, hVis, 2 * WALL_Z), Vector3.new(xMax + T / 2, yVis, 0), WALL_COLORS[Config.Zones[#Config.Zones].Id] or color)
 
 	-- Extensión invisible por encima para que no se pueda saltar la pared
 	local H = 600

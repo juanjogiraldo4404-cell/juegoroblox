@@ -15,7 +15,7 @@ local Sfx = {}
 local FALLBACKS = {
 	BossHit = "rbxasset://sounds/swordslash.wav",
 	Purchase = "rbxasset://sounds/electronicpingshort.wav",
-	Train = "rbxasset://sounds/swordlunge.wav",
+	Train = "rbxasset://sounds/action_get_up.mp3", -- resoplido de esfuerzo en cada repetición del press
 }
 
 function Sfx.play(key: string, volume: number?)

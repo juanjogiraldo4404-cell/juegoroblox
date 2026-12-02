@@ -19,8 +19,19 @@ Config.Training = {
 	CooldownTolerance = 0.9, -- tolerancia por jitter de red (0.9 = 90% del cooldown)
 	-- Entrenar en la máquina de tu parcela: estando cerca haces repeticiones solo (animación + "¡HUSS!")
 	RepSeconds = 1.0, -- duración de una repetición
-	RepStrength = 8, -- cada repetición vale lo que 8 clics (x multiplicadores de máquina, rebirth y pociones)
+	RepStrength = 15, -- cada repetición vale lo que 15 clics (x multiplicadores de máquina, rebirth y pociones)
 	RepRange = 12, -- distancia máxima a tu máquina para entrenar en ella
+}
+
+-- Medidas del banco de press (marco local de la máquina: Z = largo del banco, la cabeza va hacia -Z, X = eje de la
+-- barra). Las usan el servidor (modelo, PlotMachines) y el cliente (tumbarse y mover la barra, MachineTraining).
+Config.Bench = {
+	PadTop = 2.0, -- altura de la cara superior del acolchado
+	PadZ0 = -2.6, PadZ1 = 2.2, -- extremos del acolchado
+	BarZ = -1.3, -- la barra queda encima del pecho
+	BarRackY = 4.6, -- altura de la barra apoyada en los soportes (brazos estirados)
+	BarLowY = 3.0, -- altura de la barra en el punto bajo (tocando el pecho)
+	RootZ = -0.2, -- dónde queda el centro del cuerpo tumbado (cabeza hacia -Z, bajo la barra)
 }
 
 -- Rarezas. Chance = probabilidad base de la tirada de botín (suman 1).
@@ -83,11 +94,11 @@ Config.World = {
 	ArenaRadius = 30, -- radio de la arena circular del jefe (a un lado del camino, al final del tramo)
 	TeleportCooldown = 1, -- segundos mínimos entre teletransportes pedidos por el cliente
 	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
-	WallColor = Color3.fromRGB(96, 196, 104), -- color único de la pared que rodea el mapa (cámbialo a tu gusto)
+	WallColor = Color3.fromRGB(96, 196, 104), -- color de respaldo de la pared (cada zona usa el suyo: WALL_COLORS en WorldBuilder)
 	StartingCoins = 200, -- monedas al empezar y tras cada rebirth (alcanzan para la primera mejora de cada máquina)
 	WallHeight = 70,
 	DecorLights = false, -- luces de la decoración (setas, cristales, lava...): apagadas = más FPS, sobre todo en móvil
-	DecorDensity = 0.8, -- multiplicador de la cantidad de decoración repartida (1 = toda; menos = más fluido) -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
+	DecorDensity = 1.4, -- multiplicador de la cantidad de decoración repartida (1 = toda; menos = más fluido) -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
 }
 
 -- Zonas ordenadas por progresión. Son de libre recorrido: no hay barreras. Una zona se "descubre"
@@ -314,7 +325,7 @@ Config.Sounds = {
 	SecretAnnouncement = 0, -- subir assets/sounds/secret_announcement.mp3 a Roblox y pegar el id
 	BossHit = 0, -- subir assets/sounds/boss_hit.mp3 a Roblox y pegar el id
 	BossDefeated = 0, -- subir assets/sounds/boss_defeated.mp3 a Roblox y pegar el id
-	Train = 0, -- subir assets/sounds/train.mp3 a Roblox y pegar el id
+	Train = 0, -- press de banca: descargar el "huss" del flow de ElevenLabs, subirlo a Roblox y pegar el id
 	Purchase = 0, -- subir assets/sounds/purchase.mp3 a Roblox y pegar el id
 	Rebirth = 0, -- subir assets/sounds/rebirth.mp3 a Roblox y pegar el id
 	Click = 0, -- clic de botones de la UI (assets/sounds/click.mp3)

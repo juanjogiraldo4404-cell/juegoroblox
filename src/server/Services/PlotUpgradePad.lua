@@ -351,6 +351,7 @@ function PlotUpgradePad:buildMachine(plot, level: number)
 	-- saber cuándo estás junto a ella (atributo en el modelo de la parcela)
 	st.MachinePosition = origin.Position
 	plot.Model:SetAttribute("Maquina" .. def.Key, origin.Position)
+	plot.Model:SetAttribute("Maquina" .. def.Key .. "CF", origin) -- orientación (el cliente se tumba en el banco)
 
 	-- Brillo y partículas
 	local accent = stage.Color
