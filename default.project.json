@@ -14,7 +14,7 @@
         "EnvironmentSpecularScale": 0.3,
         "GlobalShadows": true,
         "ShadowSoftness": 0.35,
-        "ExposureCompensation": 0.3
+        "ExposureCompensation": 0.1
       },
       "AT_Ambience_CC": {
         "$className": "ColorCorrectionEffect",
@@ -27,12 +27,12 @@
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.2,
+          "Density": 0.07,
           "Offset": 0.25,
           "Color": [0.78, 0.88, 1],
           "Decay": [1, 0.92, 0.78],
-          "Glare": 0.1,
-          "Haze": 0.8
+          "Glare": 0,
+          "Haze": 0.12
         }
       },
       "Sky": {
