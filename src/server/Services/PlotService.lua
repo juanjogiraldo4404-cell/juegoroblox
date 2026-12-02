@@ -45,6 +45,7 @@ local PlotService = {}
 
 local teleportRemote = Remotes.getEvent("TeleportToPlot")
 local notifyRemote = Remotes.getEvent("Notify")
+local cashRemote = Remotes.getEvent("CashCollected")
 
 local SP = Enum.Material.SmoothPlastic
 -- Estilo cartoon: cada parcela generada tiene su color pastel brillante (rosa, celeste, amarillo, lila) y borde blanco.
@@ -69,6 +70,9 @@ local CAP_OWNED_COLOR = Color3.fromRGB(70, 230, 255)
 local PEDESTAL_COLOR = Color3.fromRGB(255, 255, 255)
 local PEDESTAL_HEIGHT = 1.5
 local MIN_SPACING = 5
+local WALL_HEIGHT = 4.5 -- muros de la parcela
+local PAD_COLOR = Color3.fromRGB(90, 220, 110) -- botón de cobro de cada pedestal
+local PAD_DEBOUNCE = 0.35
 
 local plots = {} -- lista de { Model, Floor, Content, Sign, Board, BaseSize, Generated, Owner, SlotOf, Level }
 local plotOf = {} -- [Player] = plot
@@ -149,23 +153,20 @@ local function updateBorders(plot)
 	local function at(x: number, y: number, z: number)
 		return floor.CFrame * CFrame.new(x, top + y, z)
 	end
-	local function post(x: number, z: number)
-		makePart("Poste", Vector3.new(0.7, 3, 0.7), at(x, 1.5, z), WOOD_DARK, SP, fence)
-	end
-	-- Tramo recto: dos listones y postes cada <= 5 studs. axis "x": de (a, c) a (b, c); "z": de (c, a) a (c, b)
+	-- Muro liso del color de la parcela con una franja de neón encima (pocas piezas grandes: más fluido que una valla).
+	-- axis "x": de (a, c) a (b, c); "z": de (c, a) a (c, b)
+	local wallColor = (plot.BaseColor or Color3.fromRGB(200, 200, 220)):Lerp(Color3.new(1, 1, 1), 0.25)
+	local stripColor = (plot.BaseColor or Color3.fromRGB(120, 200, 255)):Lerp(Color3.new(0, 0, 0), 0.1)
 	local function run(axis: string, a: number, b: number, c: number)
-		local len = b - a
+		local len = b - a + 0.9
 		local mid = (a + b) / 2
-		for _, h in { 1.1, 2.2 } do
-			local size = if axis == "x" then Vector3.new(len, 0.3, 0.3) else Vector3.new(0.3, 0.3, len)
-			local cf = if axis == "x" then at(mid, h, c) else at(c, h, mid)
-			makePart("Liston", size, cf, WOOD, SP, fence)
-		end
-		local n = math.max(1, math.ceil(len / 5))
-		for i = 0, n do
-			local v = a + len * i / n
-			if axis == "x" then post(v, c) else post(c, v) end
-		end
+		local size = if axis == "x" then Vector3.new(len, WALL_HEIGHT, 0.9) else Vector3.new(0.9, WALL_HEIGHT, len)
+		local cf = if axis == "x" then at(mid, WALL_HEIGHT / 2, c) else at(c, WALL_HEIGHT / 2, mid)
+		makePart("Muro", size, cf, wallColor, SP, fence)
+		local stripSize = if axis == "x" then Vector3.new(len, 0.35, 1.05) else Vector3.new(1.05, 0.35, len)
+		local strip = makePart("MuroNeon", stripSize, cf + floor.CFrame.UpVector * (WALL_HEIGHT / 2 + 0.17), stripColor, Enum.Material.Neon, fence)
+		strip.CanCollide = false
+		strip.CastShadow = false
 	end
 	run("x", -ix, ix, -iz) -- atrás
 	run("z", -iz, iz, -ix) -- izquierda
@@ -174,8 +175,8 @@ local function updateBorders(plot)
 	run("x", ENTRANCE_HALF, ix, iz)
 	-- Pilares de la puerta con remate de neón
 	for _, side in { -1, 1 } do
-		local pillar = makePart("PilarPuerta", Vector3.new(1.3, 4, 1.3), at(side * ENTRANCE_HALF, 2, iz), Color3.fromRGB(255, 255, 255), SP, fence)
-		local cap = makePart("RematePuerta", Vector3.new(1.1, 1.1, 1.1), at(side * ENTRANCE_HALF, 4.4, iz), color, Enum.Material.Neon, fence)
+		local pillar = makePart("PilarPuerta", Vector3.new(1.6, WALL_HEIGHT + 1.5, 1.6), at(side * ENTRANCE_HALF, (WALL_HEIGHT + 1.5) / 2, iz), Color3.fromRGB(255, 255, 255), SP, fence)
+		local cap = makePart("RematePuerta", Vector3.new(1.4, 1.4, 1.4), at(side * ENTRANCE_HALF, WALL_HEIGHT + 2.2, iz), color, Enum.Material.Neon, fence)
 		cap.Shape = Enum.PartType.Ball
 		cap.CanCollide = false
 		cap.CastShadow = false
@@ -272,7 +273,7 @@ local function buildItem(plot, def, position: Vector3)
 	local visual = Config.PlotVisuals[def.Rarity]
 	local size = visual.Size
 	local base = plot.Floor.CFrame.Rotation + position + Vector3.new(0, 0.15, 0)
-	local skin = ItemSkins.build(def.Id, size * 1.25, rarity.UiColor)
+	local skin = ItemSkins.build(def.Id, size * 1.6, rarity.UiColor)
 	skin:PivotTo(base * CFrame.Angles(0, math.rad(90), 0)) -- el frente de la skin (-X) mira al frente de la parcela
 	skin.Parent = plot.Content
 
@@ -283,11 +284,14 @@ local function buildItem(plot, def, position: Vector3)
 	part.CanTouch = false
 	part:SetAttribute("Rarity", def.Rarity)
 
-	local labels = makeBillboard(part, Vector3.new(0, size * 0.75 + 2, 0), 170, 48, 70)
+	-- Cartel de 3 líneas: nombre, rareza y dinero por segundo
+	local labels = makeBillboard(part, Vector3.new(0, size * 1.1 + 2.5, 0), 190, 72, 70, 3)
 	labels[1].Text = def.Name
-	labels[1].TextColor3 = rarity.UiColor
-	labels[2].Text = ("$%s/s"):format(NumberFormat.format(def.Income))
-	labels[2].TextColor3 = Color3.fromRGB(120, 230, 140)
+	labels[1].TextColor3 = Color3.new(1, 1, 1)
+	labels[2].Text = rarity.DisplayName
+	labels[2].TextColor3 = rarity.UiColor
+	labels[3].Text = ("$%s/s"):format(NumberFormat.format(def.Income))
+	labels[3].TextColor3 = Color3.fromRGB(120, 230, 140)
 
 	local level = rarity.CinematicLevel
 	if level >= 2 then
@@ -300,11 +304,19 @@ local function buildItem(plot, def, position: Vector3)
 		emitter.Speed = NumberRange.new(1, 3)
 		emitter.SpreadAngle = Vector2.new(180, 180)
 		emitter.Parent = part
-		local light = Instance.new("PointLight")
-		light.Color = rarity.UiColor
-		light.Brightness = 0.6 + level * 0.4
-		light.Range = 6 + level * 2
-		light.Parent = part
+	end
+end
+
+-- Texto "$X" sobre el botón de cobro de cada pedestal (solo cambia si cambió la cifra)
+local function updateCashLabels(plot, cash)
+	if not plot.CashLabels or not cash then
+		return
+	end
+	for uid, label in plot.CashLabels do
+		local text = "$" .. NumberFormat.format(math.floor(cash[uid] or 0))
+		if label.Text ~= text then
+			label.Text = text
+		end
 	end
 end
 
@@ -420,28 +432,64 @@ local function refresh(player)
 	end
 	plot.ContentKey = contentKey
 	plot.Content:ClearAllChildren()
+	plot.CashLabels = {}
+	local uidAt = {}
+	for uid, index in plot.SlotOf do
+		uidAt[index] = uid
+	end
 	local positions, spacing = pedestalLayout(floor.Size, slots)
 	local width = math.max(3, spacing * 0.6)
+	local padDepth = math.clamp(spacing - width - 0.4, 1, 2.2)
 	for index, pos in positions do
-		local pedestalCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + PEDESTAL_HEIGHT / 2, pos.Y)
+		-- Pedestal: plataforma oscura + podio teñido de la rareza con borde de neón
+		local baseCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + 0.25, pos.Y)
+		makePart("PedestalBase", Vector3.new(width + 0.6, 0.5, width + 0.6), baseCf, Color3.fromRGB(60, 62, 78), SP, plot.Content).CastShadow = false
+		local pedestalCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + 0.5 + PEDESTAL_HEIGHT / 2, pos.Y)
 		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, SP, plot.Content)
 		local item = itemAt[index]
 		local def = item and Config.ItemById[item.ItemId]
 		if def then
-			-- Marble teñido por rareza; desde Épico un aro de Neón en la base
 			local rarity = Config.Rarities[def.Rarity]
-			pedestal.Color = rarity.UiColor:Lerp(Color3.new(1, 1, 1), 0.8)
-			if rarity.CinematicLevel >= 2 then
-				local ring = makePart("Aro", Vector3.new(0.35, width + 0.6, width + 0.6), pedestalCf * CFrame.new(0, -PEDESTAL_HEIGHT / 2 + 0.2, 0) * CFrame.Angles(0, 0, math.rad(90)), rarity.UiColor, Enum.Material.Neon, plot.Content)
-				ring.Shape = Enum.PartType.Cylinder
-				ring.CanCollide = false
-				ring.CastShadow = false
-			end
+			pedestal.Color = rarity.UiColor:Lerp(Color3.new(1, 1, 1), 0.55)
+			local edge = makePart("BordeNeon", Vector3.new(width + 0.15, 0.25, width + 0.15), pedestalCf * CFrame.new(0, PEDESTAL_HEIGHT / 2 - 0.1, 0), rarity.UiColor, Enum.Material.Neon, plot.Content)
+			edge.CanCollide = false
+			edge.CastShadow = false
 			buildItem(plot, def, pedestal.Position + floor.CFrame.UpVector * (PEDESTAL_HEIGHT / 2))
+			-- Botón de cobro delante del pedestal (hacia la entrada): el dinero se acumula y se recoge pisándolo
+			local uid = uidAt[index]
+			if uid then
+				local padCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + 0.2, pos.Y + width / 2 + 0.3 + padDepth / 2)
+				local pad = makePart("BotonCobro", Vector3.new(width * 0.85, 0.4, padDepth), padCf, PAD_COLOR, Enum.Material.Neon, plot.Content)
+				pad.CanCollide = false
+				pad.CastShadow = false
+				pad.CanTouch = true
+				local cashLabel = makeBillboard(pad, Vector3.new(0, 2.2, 0), 150, 34, 70, 1)[1]
+				cashLabel.TextColor3 = Color3.fromRGB(120, 255, 140)
+				cashLabel.Text = "$0"
+				plot.CashLabels[uid] = cashLabel
+				local lastTouch = 0
+				pad.Touched:Connect(function(hit)
+					local owner = plot.Owner
+					if not owner or os.clock() - lastTouch < PAD_DEBOUNCE then
+						return
+					end
+					local character = owner.Character
+					if not character or not hit:IsDescendantOf(character) then
+						return
+					end
+					lastTouch = os.clock()
+					local amount = IncomeService.collect(owner, uid)
+					if amount > 0 then
+						cashRemote:FireClient(owner, { Amount = amount, Position = pad.Position })
+						cashLabel.Text = "$0"
+					end
+				end)
+			end
 		else
 			pedestal.Transparency = 0.35
 		end
 	end
+	updateCashLabels(plot, data.PlotCash)
 end
 
 -- ---------------------------------------------------------------------------
@@ -699,6 +747,12 @@ function PlotService.init()
 		lastRep[player] = nil
 	end)
 	IncomeService.Changed:Connect(onReady)
+	IncomeService.CashChanged:Connect(function(player, cash)
+		local plot = plotOf[player]
+		if plot then
+			updateCashLabels(plot, cash)
+		end
+	end)
 
 	-- Cada aparición (inicial y tras morir): esperar HumanoidRootPart y llevar al jugador a su parcela
 	local function onPlayerAdded(player)

@@ -42,6 +42,7 @@ local function defaultProfile()
 		RedeemedCodes = {}, -- { [CODIGO] = true }
 		PlotMachineLevel = 0, -- nivel de la máquina personal de la parcela, la única máquina (se reinicia con el rebirth)
 		SpeedMachineLevel = 0, -- nivel de la máquina de velocidad (cinta) de la parcela (se reinicia con el rebirth)
+		PlotCash = {}, -- { [Uid] = dinero acumulado en el pedestal } (se recoge pisando su botón)
 		Discovered = {}, -- { [ItemId] = true } objetos encontrados alguna vez (Índice)
 		Missions = { Day = 0, List = {} }, -- Day = día UTC (os.time() // 86400); List = { { Id, Progress, Claimed } }
 	}

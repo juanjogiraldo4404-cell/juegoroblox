@@ -616,7 +616,7 @@ local function decorWallFoot(ctx)
 	end
 	local rng = Random.new(SEED + ctx.Index * 313)
 	local zEdge = if ctx.Theme.Floating then 76 else 88
-	for x = ctx.X0 + 6, ctx.X1 - 6, 11 do
+	for x = ctx.X0 + 6, ctx.X1 - 6, 15 do
 		for _, side in { -1, 1 } do
 			local px = x + rng:NextNumber(-3, 3)
 			local pz = side * (zEdge - rng:NextNumber(0, 5))

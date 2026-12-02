@@ -98,7 +98,7 @@ Config.World = {
 	StartingCoins = 200, -- monedas al empezar y tras cada rebirth (alcanzan para la primera mejora de cada máquina)
 	WallHeight = 70,
 	DecorLights = false, -- luces de la decoración (setas, cristales, lava...): apagadas = más FPS, sobre todo en móvil
-	DecorDensity = 1.4, -- multiplicador de la cantidad de decoración repartida (1 = toda; menos = más fluido) -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
+	DecorDensity = 1.0, -- multiplicador de la cantidad de decoración repartida (1 = toda; menos = más fluido) -- alto de la pared visible (encima hay una pared invisible para que no se pueda saltar)
 }
 
 -- Zonas ordenadas por progresión. Son de libre recorrido: no hay barreras. Una zona se "descubre"

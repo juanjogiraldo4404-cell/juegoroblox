@@ -26,6 +26,12 @@ local inventoryChanged = Remotes.getEvent("InventoryChanged")
 local actionRemote = Remotes.getEvent("InventoryAction")
 local notifyRemote = Remotes.getEvent("Notify")
 
+local cashBindable = Instance.new("BindableEvent")
+local cashEvent = { Fire = function(_, ...) cashBindable:Fire(...) end }
+IncomeService.CashChanged = cashBindable.Event -- (player, PlotCash) cada segundo y al recoger
+
+local cashHinted = {} -- [Player] = true si ya se le explicó cómo cobrar
+
 local ACTION_COOLDOWN = 0.1
 local lastAction = {} -- [Player] = os.clock()
 
@@ -57,6 +63,28 @@ function IncomeService.getFriendMultiplier(player): number
 	local fb = Config.FriendBonus
 	local n = math.min(friendCount[player] or 0, fb.MaxFriends)
 	return 1 + n * fb.PerFriend
+end
+
+-- Multiplicador total del dinero (pase x2, amigos, Índice)
+function IncomeService.getMultiplier(player, data): number
+	local mult = if PassService.owns(player, "MoneyX2") then Config.Passes.MoneyX2.Multiplier else 1
+	return mult * IncomeService.getFriendMultiplier(player) * Config.getIndexMultiplier(data.Discovered)
+end
+
+-- Recoge el dinero acumulado en el pedestal de `uid`. Devuelve la cantidad (0 si no había).
+function IncomeService.collect(player, uid: string): number
+	local data = DataService.get(player)
+	local cash = data and data.PlotCash
+	local amount = cash and cash[uid]
+	if not amount or amount < 1 then
+		return 0
+	end
+	amount = math.floor(amount)
+	cash[uid] -= amount
+	data.Coins += amount
+	TrainingService.syncStats(player)
+	cashEvent:Fire(player, cash)
+	return amount
 end
 
 -- Dinero/s real: base x multiplicadores (pase x2 Dinero, amigos, Índice). Es lo que se paga y se muestra.
@@ -402,6 +430,7 @@ function IncomeService.init()
 	PassService.Changed:Connect(IncomeService.push) -- nuevos espacios / multiplicador de dinero
 	Players.PlayerRemoving:Connect(function(player)
 		lastAction[player] = nil
+		cashHinted[player] = nil
 		friendCount[player] = nil
 		friendCache[player] = nil
 		task.delay(1, recountFriends) -- cuando ya salió de la lista de jugadores
@@ -410,7 +439,9 @@ function IncomeService.init()
 		task.spawn(recountFriends)
 	end)
 
-	-- Pago cada segundo (solo jugadores conectados con datos cargados)
+	-- Cada segundo cada objeto colocado ACUMULA su dinero en su pedestal (data.PlotCash); el dueño lo recoge pisando el
+	-- botón del pedestal (PlotService -> IncomeService.collect). Si un objeto deja la parcela, su dinero pendiente se
+	-- cobra solo (no se pierde nada).
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
 		acc += dt
@@ -421,10 +452,36 @@ function IncomeService.init()
 		for _, player in Players:GetPlayers() do
 			local data = DataService.get(player)
 			if data then
-				local income = IncomeService.getIncomePerSecond(player, data)
-				if income > 0 then
-					data.Coins += income
+				data.PlotCash = data.PlotCash or {}
+				local cash = data.PlotCash
+				local mult = IncomeService.getMultiplier(player, data)
+				local placed = {}
+				for _, uid in data.PlotItems do
+					placed[uid] = true
+					cash[uid] = (cash[uid] or 0) + itemIncome(data.Inventory[uid]) * mult
+				end
+				local refunded = 0
+				for uid, amount in cash do
+					if not placed[uid] then
+						refunded += amount
+						cash[uid] = nil
+					end
+				end
+				if refunded > 0 then
+					data.Coins += math.floor(refunded)
 					TrainingService.syncStats(player)
+				end
+				cashEvent:Fire(player, cash)
+				-- Aviso (una vez por sesión) de cómo se cobra el dinero acumulado
+				if not cashHinted[player] then
+					local pending = 0
+					for _, amount in cash do
+						pending += amount
+					end
+					if pending >= 20 then
+						cashHinted[player] = true
+						notifyRemote:FireClient(player, { Text = "💵 ¡Tus objetos generan dinero! Pisa el botón verde delante de cada pedestal para cobrarlo", Kind = "Success" })
+					end
 				end
 			end
 		end

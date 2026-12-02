@@ -61,6 +61,7 @@ if RunService:IsServer() then
 	Remotes.getEvent("InventoryChanged") -- servidor -> cliente: { Inventory, PlotItems, Slots, IncomePerSecond }
 	Remotes.getEvent("InventoryAction") -- cliente -> servidor: "Place" | "Remove" | "Sell", uid
 	Remotes.getEvent("Notify") -- servidor -> cliente: { Text, Kind }
+	Remotes.getEvent("CashCollected") -- servidor -> cliente: { Amount, Position } (recogiste el dinero de un pedestal)
 	Remotes.getEvent("Sfx") -- servidor -> cliente: clave de Config.Sounds
 	Remotes.getEvent("TeleportToPlot") -- cliente -> servidor: sin argumentos
 	Remotes.getEvent("Rebirth") -- cliente -> servidor: sin argumentos (el servidor valida todo)
