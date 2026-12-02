@@ -9,10 +9,11 @@ local Workspace = game:GetService("Workspace")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local Theme = require(script.Parent.Theme)
 
 local BossController = {}
 
-local button
+local button, shadow
 local targetZoneId = nil -- jefe al alcance
 local holding = false
 
@@ -37,21 +38,40 @@ local function findTarget(): (string?, string?)
 	return bestId, bestName
 end
 
+-- ATACAR va a la derecha de ENTRENAR (centro-abajo); en pantallas estrechas se apila encima para no
+-- tapar los controles táctiles de Roblox (esquina inferior derecha).
+local function layout()
+	if not button then
+		return
+	end
+	local narrow = Theme.viewport().X < 900
+	button.AnchorPoint = Vector2.new(0.5, 1)
+	if narrow then
+		button.Position = UDim2.new(0.5, 0, 1, -24 - 84 - 14)
+	else
+		button.AnchorPoint = Vector2.new(0, 1)
+		button.Position = UDim2.new(0.5, 150, 1, -24)
+	end
+	if shadow then
+		shadow.AnchorPoint = button.AnchorPoint
+		shadow.Position = button.Position + UDim2.fromOffset(0, 5)
+	end
+end
+
 function BossController.init(gui: ScreenGui)
-	button = Instance.new("TextButton")
+	button = Theme.button(gui, "", Theme.Palette.Red, UDim2.fromOffset(190, 84), nil, 26)
 	button.Name = "AttackButton"
-	button.AnchorPoint = Vector2.new(1, 1)
-	button.Position = UDim2.new(1, -20, 1, -40)
-	button.Size = UDim2.fromOffset(200, 80)
-	button.BackgroundColor3 = Color3.fromRGB(200, 60, 20)
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Font = Enum.Font.GothamBlack
-	button.TextSize = 24
 	button.TextWrapped = true
-	button.AutoButtonColor = true
 	button.Visible = false
-	button.Parent = gui
-	Instance.new("UICorner").Parent = button
+	shadow = Theme.shadow(button, 5)
+	button:GetPropertyChangedSignal("Visible"):Connect(function()
+		shadow.Visible = button.Visible
+	end)
+	layout()
+	local camera = Workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(layout)
+	end
 
 	button.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -81,7 +101,7 @@ function BossController.init(gui: ScreenGui)
 			targetZoneId = id
 			button.Visible = id ~= nil
 			if name then
-				button.Text = "ATACAR\n" .. name .. " [F]"
+				button.Text = "⚔️ ATACAR\n" .. name
 			else
 				holding = false
 			end

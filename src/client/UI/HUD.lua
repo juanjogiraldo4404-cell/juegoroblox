@@ -1,9 +1,11 @@
 --!nonstrict
--- HUD creado por código: Fuerza, Monedas, dinero/s, botón ENTRENAR y números flotantes.
+-- HUD creado por código (estilo simulador): píldoras de Monedas/Fuerza con conteo animado, botón ENTRENAR,
+-- columna lateral de botones (SideBar), chips de boosts y números flotantes.
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Config = require(ReplicatedStorage.Shared.Config)
@@ -20,35 +22,92 @@ local BossController = require(script.Parent.BossController)
 local ShopPanel = require(script.Parent.ShopPanel)
 local RewardsPanel = require(script.Parent.RewardsPanel)
 local PassState = require(script.Parent.Parent.PassState)
+local Theme = require(script.Parent.Theme)
+local SideBar = require(script.Parent.SideBar)
 
 local HUD = {}
 
 local lastSent = 0
 local lastPointer = nil -- última posición de clic/tap (para el número flotante)
-local strengthLabel, coinsLabel, incomeLabel, trainButton, buttonScale, gui, autoButton
+local trainButton, buttonScale, gui, autoButton, incomeLabel
+local pills = {} -- [clave] = { Label, Scale, Target, Shown }
 
 -- Boosts: segundos restantes recibidos del servidor y momento de recepción (cuenta atrás local)
 local BOOST_LABELS = {
-	StrengthX2 = { Text = "x2 Fuerza", Color = Color3.fromRGB(255, 120, 90), Order = 1 },
-	LuckX2 = { Text = "x2 Suerte", Color = Color3.fromRGB(90, 220, 120), Order = 2 },
+	StrengthX2 = { Text = "x2", Icon = "💪", Palette = Theme.Palette.Orange, Order = 1 },
+	LuckX2 = { Text = "x2", Icon = "🍀", Palette = Theme.Palette.Green, Order = 2 },
 }
 local boostRemaining = {} -- [nombre] = { seconds, receivedAt }
-local boostFrames = {} -- [nombre] = TextLabel
+local boostFrames = {} -- [nombre] = { Frame, Label }
 
-local function makeLabel(name, text, position, color)
-	local label = Instance.new("TextLabel")
-	label.Name = name
-	label.Size = UDim2.fromOffset(260, 44)
-	label.Position = position
-	label.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
-	label.BackgroundTransparency = 0.25
-	label.TextColor3 = color
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 24
-	label.Text = text
-	label.Parent = gui
-	Instance.new("UICorner").Parent = label
-	return label
+-- Píldora con icono grande y número grande (se anima al cambiar). Devuelve la entrada de `pills`.
+local function makePill(parent: Instance, key: string, icon: string, palette, order: number)
+	local frame = Instance.new("Frame")
+	frame.Name = key .. "Pill"
+	frame.LayoutOrder = order
+	frame.Size = UDim2.fromOffset(190, 50)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame:SetAttribute("Styled", true)
+	Theme.corner(frame, UDim.new(0.5, 0))
+	Theme.gradient(frame, Color3.fromRGB(60, 62, 92), Color3.fromRGB(26, 28, 48))
+	Theme.stroke(frame, 3, Theme.STROKE_DARK, true)
+	frame.Parent = parent
+
+	local badge = Instance.new("Frame")
+	badge.Size = UDim2.fromOffset(46, 46)
+	badge.Position = UDim2.fromOffset(2, 2)
+	badge.BackgroundColor3 = Color3.new(1, 1, 1)
+	badge:SetAttribute("Styled", true)
+	Theme.corner(badge, UDim.new(0.5, 0))
+	Theme.gradient(badge, palette[1], palette[2])
+	Theme.stroke(badge, 2.5, Theme.STROKE_DARK, true)
+	badge.Parent = frame
+	local iconLabel = Theme.label(badge, icon, UDim2.fromScale(1, 1), nil, 28)
+	iconLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+	local label = Theme.label(frame, "0", UDim2.new(1, -62, 1, 0), UDim2.fromOffset(54, 0), 30, Color3.new(1, 1, 1))
+	label.TextXAlignment = Enum.TextXAlignment.Center
+	label.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = 30
+	limit.MinTextSize = 12
+	limit.Parent = label
+	local scale = Instance.new("UIScale")
+	scale.Parent = frame
+
+	local entry = { Label = label, Scale = scale, Target = 0, Shown = 0 }
+	pills[key] = entry
+	return entry
+end
+
+-- Fija el valor objetivo de una píldora (conteo animado + "pop" si cambia)
+local function setPill(key: string, value: number, instant: boolean?)
+	local entry = pills[key]
+	if not entry then
+		return
+	end
+	if value ~= entry.Target and not instant then
+		Theme.pop(entry.Scale, 1.12)
+	end
+	entry.Target = value
+	if instant then
+		entry.Shown = value
+		entry.Label.Text = NumberFormat.format(value)
+	end
+end
+
+local function stepPills(dt: number)
+	for _, entry in pills do
+		if entry.Shown ~= entry.Target then
+			local diff = entry.Target - entry.Shown
+			if math.abs(diff) < 1 or math.abs(diff) < entry.Target * 1e-4 then
+				entry.Shown = entry.Target
+			else
+				entry.Shown += diff * math.min(1, dt * 9)
+			end
+			entry.Label.Text = NumberFormat.format(math.floor(entry.Shown + 0.5))
+		end
+	end
 end
 
 -- Pide entrenar (el cooldown local solo evita spam; el servidor valida de verdad)
@@ -60,7 +119,7 @@ local function requestTrain()
 	lastSent = now
 	Remotes.getEvent("Train"):FireServer()
 
-	-- Animación de pulsación
+	-- Animación de pulsación (el escalado hover/click lo gestiona Theme.interactive sobre el mismo UIScale)
 	buttonScale.Scale = 0.88
 	TweenService:Create(buttonScale, TweenInfo.new(0.15, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 end
@@ -82,27 +141,29 @@ local function spawnFloatingText(text, color)
 	label.BackgroundTransparency = 1
 	label.Text = text
 	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.3
-	label.Font = Enum.Font.GothamBlack
-	label.TextSize = 28
+	label.Font = Theme.FONT
+	label.TextSize = 32
+	label.ZIndex = 5
+	label:SetAttribute("Styled", true)
+	local stroke = Theme.stroke(label, 3)
 	label.Parent = gui
 
 	local info = TweenInfo.new(0.8, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(label, info, {
 		Position = pos - UDim2.fromOffset(0, 80),
 		TextTransparency = 1,
-		TextStrokeTransparency = 1,
 	}):Play()
+	TweenService:Create(stroke, info, { Transparency = 1 }):Play()
 	task.delay(0.85, function()
 		label:Destroy()
 	end)
 end
 
 local function onStatsChanged(stats)
-	strengthLabel.Text = "Fuerza: " .. NumberFormat.format(stats.Strength)
-	coinsLabel.Text = "Monedas: " .. NumberFormat.format(stats.Coins)
+	setPill("Strength", stats.Strength)
+	setPill("Coins", stats.Coins)
 	if stats.Gained then
-		spawnFloatingText("+" .. NumberFormat.format(stats.Gained), Color3.fromRGB(255, 220, 80))
+		spawnFloatingText("+" .. NumberFormat.format(stats.Gained), Color3.fromRGB(255, 225, 90))
 		Sfx.play("Train")
 	end
 end
@@ -119,12 +180,12 @@ local function onBoostsChanged(boosts)
 end
 
 local function updateBoostLabels()
-	for name, label in pairs(boostFrames) do
+	for name, chip in pairs(boostFrames) do
 		local info = boostRemaining[name]
 		local left = info and (info.seconds - (os.clock() - info.receivedAt)) or 0
-		label.Visible = left > 0
+		chip.Frame.Visible = left > 0
 		if left > 0 then
-			label.Text = BOOST_LABELS[name].Text .. "  " .. formatTime(left)
+			chip.Label.Text = formatTime(left)
 		end
 	end
 end
@@ -133,8 +194,12 @@ end
 local function updateAutoButton()
 	autoButton.Visible = PassState.owns("AutoTrain")
 	local on = PassState.isAutoTrainOn()
-	autoButton.Text = if on then "Auto-entrenar: ON" else "Auto-entrenar: OFF"
-	autoButton.BackgroundColor3 = if on then Color3.fromRGB(50, 160, 80) else Color3.fromRGB(80, 80, 90)
+	autoButton.Text = if on then "🔁 AUTO: ON" else "🔁 AUTO: OFF"
+	local palette = if on then Theme.Palette.Green else Theme.Palette.Gray
+	local gradient = autoButton:FindFirstChildOfClass("UIGradient")
+	if gradient then
+		gradient.Color = ColorSequence.new(palette[1], palette[2])
+	end
 end
 
 function HUD.init()
@@ -146,36 +211,92 @@ function HUD.init()
 	gui.IgnoreGuiInset = true
 	gui.Parent = playerGui
 
-	strengthLabel = makeLabel("Strength", "Fuerza: 0", UDim2.fromOffset(16, 16), Color3.fromRGB(255, 120, 90))
-	coinsLabel = makeLabel("Coins", "Monedas: 0", UDim2.fromOffset(16, 68), Color3.fromRGB(255, 215, 0))
-	incomeLabel = makeLabel("Income", "0 monedas/s", UDim2.fromOffset(16, 120), Color3.fromRGB(120, 230, 140))
-	incomeLabel.Size = UDim2.fromOffset(260, 34)
-	incomeLabel.TextSize = 20
+	SideBar.init(gui)
 
-	for name, info in pairs(BOOST_LABELS) do
-		local label = makeLabel("Boost_" .. name, "", UDim2.fromOffset(16, 162 + (info.Order - 1) * 40), info.Color)
-		label.Size = UDim2.fromOffset(260, 34)
-		label.TextSize = 20
-		label.Visible = false
-		boostFrames[name] = label
+	-- Píldoras arriba al centro: Fuerza y Monedas (+ dinero/s debajo). Escala para móvil.
+	local top = Instance.new("Frame")
+	top.Name = "TopStats"
+	top.AnchorPoint = Vector2.new(0.5, 0)
+	top.Position = UDim2.new(0.5, 0, 0, 8)
+	top.Size = UDim2.fromOffset(400, 86)
+	top.BackgroundTransparency = 1
+	top:SetAttribute("Styled", true)
+	top.Parent = gui
+	local topScale = Instance.new("UIScale")
+	topScale.Parent = top
+	local function fitTop()
+		topScale.Scale = if Theme.viewport().X < 700 then 0.8 else 1
+	end
+	fitTop()
+	local camera = workspace.CurrentCamera
+	if camera then
+		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitTop)
 	end
 
-	trainButton = Instance.new("TextButton")
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, 0, 0, 50)
+	row.BackgroundTransparency = 1
+	row:SetAttribute("Styled", true)
+	row.Parent = top
+	local rowLayout = Instance.new("UIListLayout")
+	rowLayout.FillDirection = Enum.FillDirection.Horizontal
+	rowLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	rowLayout.Padding = UDim.new(0, 14)
+	rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	rowLayout.Parent = row
+	makePill(row, "Strength", "💪", Theme.Palette.Orange, 1)
+	makePill(row, "Coins", "💰", Theme.Palette.Gold, 2)
+	setPill("Strength", 0, true)
+	setPill("Coins", 0, true)
+
+	incomeLabel = Theme.label(top, "💰 0/s", UDim2.new(1, 0, 0, 28), UDim2.fromOffset(0, 56), 22, Color3.fromRGB(130, 255, 150))
+	incomeLabel.TextXAlignment = Enum.TextXAlignment.Center
+
+	-- Chips de boosts arriba a la derecha (icono + mm:ss)
+	local chips = Instance.new("Frame")
+	chips.Name = "BoostChips"
+	chips.AnchorPoint = Vector2.new(1, 0)
+	chips.Position = UDim2.new(1, -12, 0, 8)
+	chips.Size = UDim2.fromOffset(150, 130)
+	chips.BackgroundTransparency = 1
+	chips:SetAttribute("Styled", true)
+	chips.Parent = gui
+	local chipLayout = Instance.new("UIListLayout")
+	chipLayout.Padding = UDim.new(0, 6)
+	chipLayout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	chipLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	chipLayout.Parent = chips
+
+	for name, info in pairs(BOOST_LABELS) do
+		local chip = Instance.new("Frame")
+		chip.Name = "Boost_" .. name
+		chip.LayoutOrder = info.Order
+		chip.Size = UDim2.fromOffset(140, 38)
+		chip.BackgroundColor3 = Color3.new(1, 1, 1)
+		chip.Visible = false
+		chip:SetAttribute("Styled", true)
+		Theme.corner(chip, UDim.new(0.5, 0))
+		Theme.gradient(chip, info.Palette[1], info.Palette[2])
+		Theme.stroke(chip, 3, Theme.STROKE_DARK, true)
+		chip.Parent = chips
+		local icon = Theme.label(chip, info.Icon .. info.Text, UDim2.fromOffset(60, 38), UDim2.fromOffset(8, 0), 20)
+		icon.TextXAlignment = Enum.TextXAlignment.Left
+		local timeLabel = Theme.label(chip, "00:00", UDim2.new(1, -70, 1, 0), UDim2.fromOffset(66, 0), 22)
+		timeLabel.TextXAlignment = Enum.TextXAlignment.Right
+		boostFrames[name] = { Frame = chip, Label = timeLabel }
+	end
+
+	-- Botón ENTRENAR grande, verde brillante, abajo al centro
+	trainButton = Theme.button(gui, "💪 ENTRENAR", Theme.Palette.Green, UDim2.fromOffset(260, 84), nil, 34)
 	trainButton.Name = "TrainButton"
 	trainButton.AnchorPoint = Vector2.new(0.5, 1)
-	trainButton.Size = UDim2.fromOffset(240, 90)
-	trainButton.Position = UDim2.new(0.5, 0, 1, -40)
-	trainButton.BackgroundColor3 = Color3.fromRGB(220, 50, 50)
-	trainButton.Text = "ENTRENAR"
-	trainButton.TextColor3 = Color3.new(1, 1, 1)
-	trainButton.Font = Enum.Font.GothamBlack
-	trainButton.TextSize = 36
-	trainButton.AutoButtonColor = false
-	trainButton.Parent = gui
-	Instance.new("UICorner").Parent = trainButton
-	buttonScale = Instance.new("UIScale")
-	buttonScale.Parent = trainButton
-
+	trainButton.Position = UDim2.new(0.5, 0, 1, -24)
+	trainButton.TextScaled = true
+	local trainLimit = Instance.new("UITextSizeConstraint")
+	trainLimit.MaxTextSize = 34
+	trainLimit.Parent = trainButton
+	Theme.shadow(trainButton, 6)
+	buttonScale = trainButton:FindFirstChildOfClass("UIScale")
 	trainButton.Activated:Connect(requestTrain)
 
 	-- Clic/tap en pantalla (ignora lo que ya procesó la UI, como el botón)
@@ -197,17 +318,11 @@ function HUD.init()
 			task.wait(0.25)
 		end
 	end)
+	RunService.Heartbeat:Connect(stepPills)
 
-	autoButton = Instance.new("TextButton")
+	autoButton = Theme.button(gui, "", Theme.Palette.Gray, UDim2.fromOffset(150, 44), UDim2.new(1, -12, 0, 146), 18)
 	autoButton.Name = "AutoTrainButton"
 	autoButton.AnchorPoint = Vector2.new(1, 0)
-	autoButton.Position = UDim2.new(1, -16, 0, 120)
-	autoButton.Size = UDim2.fromOffset(150, 44)
-	autoButton.TextColor3 = Color3.new(1, 1, 1)
-	autoButton.Font = Enum.Font.GothamBold
-	autoButton.TextSize = 15
-	autoButton.Parent = gui
-	Instance.new("UICorner").Parent = autoButton
 	autoButton.Activated:Connect(function()
 		Remotes.getEvent("SetAutoTrain"):FireServer(not PassState.isAutoTrainOn())
 	end)
@@ -218,13 +333,22 @@ function HUD.init()
 	Confirm.init(gui)
 	ZonePanel.init(gui)
 	InventoryPanel.init(gui, function(incomePerSecond)
-		incomeLabel.Text = NumberFormat.format(incomePerSecond) .. " monedas/s"
+		incomeLabel.Text = "💰 " .. NumberFormat.format(incomePerSecond) .. "/s"
 	end)
 	RebirthPanel.init(gui)
 	TradePanel.init(gui)
 	BossController.init(gui)
 	ShopPanel.init(gui)
 	RewardsPanel.init(gui)
+
+	-- Plot: teletransporte a la parcela (también está dentro del panel Zonas)
+	local plotEntry = SideBar.add({ Name = "Plot", Icon = "🏠", Label = "Parcela", Palette = Theme.Palette.Gold, Order = 7 })
+	plotEntry.Button.Activated:Connect(function()
+		Remotes.getEvent("TeleportToPlot"):FireServer()
+	end)
+
+	-- Restilizado de todo lo que no usa el kit directamente (fuente, trazos, esquinas, hover)
+	Theme.autoStyle(gui)
 end
 
 return HUD

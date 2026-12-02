@@ -11,6 +11,8 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local PassState = require(script.Parent.Parent.PassState)
 local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local ShopPanel = {}
 
@@ -112,12 +114,9 @@ local function rebuild()
 end
 
 function ShopPanel.init(gui: ScreenGui)
-	local button = PanelKit.makeButton(gui, "Tienda", Color3.fromRGB(40, 150, 90), UDim2.fromOffset(150, 44), UDim2.new(1, -16, 0, 16))
-	button.Name = "ShopButton"
-	button.AnchorPoint = Vector2.new(1, 0)
-	button.TextSize = 22
+	local button = SideBar.add({ Name = "Shop", Icon = "🛒", Label = "Tienda", Palette = Theme.Palette.Green, Order = 1 }).Button
 
-	local created = PanelKit.createPanel(gui, "ShopPanel", "Tienda", 480, 520)
+	local created = PanelKit.createPanel(gui, "ShopPanel", "Tienda", 480, 520, Theme.Palette.Green)
 	panel = created.Frame
 	content = PanelKit.createList(created.Body)
 	tabs = PanelKit.createTabs(panel, { "Pociones", "Pases" }, function(name)

@@ -17,6 +17,7 @@ local Events = require(script.Parent.Events)
 local ZoneService = require(script.Parent.ZoneService)
 local RebirthService = require(script.Parent.RebirthService)
 local Sfx = require(script.Parent.Parent.Sfx)
+local BossModels = require(script.Parent.BossModels)
 
 local BossService = {}
 
@@ -46,49 +47,17 @@ end
 -- Modelo
 -- ---------------------------------------------------------------------------
 
-local function part(model: Model, name: string, shape: Enum.PartType, size: Vector3, position: Vector3, color: Color3, material: Enum.Material?)
-	local p = Instance.new("Part")
-	p.Name = name
-	p.Shape = shape
-	p.Size = size
-	p.Position = position
-	p.Color = color
-	p.Material = material or Enum.Material.Slate
-	p.Anchored = true
-	p.TopSurface = Enum.SurfaceType.Smooth
-	p.BottomSurface = Enum.SurfaceType.Smooth
-	p.Parent = model
-	return p
-end
-
--- Construye el modelo en `origin` (suelo). El frente mira hacia -X (hacia el inicio de la zona).
+-- Construye el modelo en `boss.Position` (suelo). El frente mira hacia -X (hacia el inicio de la zona).
 local function buildModel(boss)
 	local def, zone = boss.Def, boss.Zone
-	local s = 1 + 0.25 * (boss.Index - 1)
-	local o = boss.Position
-	local base = zone.Color:Lerp(Color3.new(0.1, 0.1, 0.1), 0.35)
-	local dark = base:Lerp(Color3.new(0, 0, 0), 0.3)
-	local block = Enum.PartType.Block
-
-	local model = Instance.new("Model")
-	model.Name = "Boss_" .. zone.Id
-
-	local body = part(model, "Body", block, Vector3.new(5, 10, 8) * s, o + Vector3.new(0, 9 * s, 0), base)
-	part(model, "LegL", block, Vector3.new(3, 4, 3) * s, o + Vector3.new(0, 2 * s, -2.2 * s), dark)
-	part(model, "LegR", block, Vector3.new(3, 4, 3) * s, o + Vector3.new(0, 2 * s, 2.2 * s), dark)
-	part(model, "ArmL", block, Vector3.new(2.5, 9, 2.5) * s, o + Vector3.new(-1 * s, 9 * s, -5.3 * s), dark)
-	part(model, "ArmR", block, Vector3.new(2.5, 9, 2.5) * s, o + Vector3.new(-1 * s, 9 * s, 5.3 * s), dark)
-	local head = part(model, "Head", Enum.PartType.Ball, Vector3.new(5, 5, 5) * s, o + Vector3.new(0, 16.5 * s, 0), base:Lerp(zone.Color, 0.5))
-	local eyeColor = Color3.fromRGB(255, 40, 40)
-	part(model, "EyeL", block, Vector3.new(0.6, 0.8, 1) * s, o + Vector3.new(-2.3 * s, 17 * s, -1 * s), eyeColor, Enum.Material.Neon)
-	part(model, "EyeR", block, Vector3.new(0.6, 0.8, 1) * s, o + Vector3.new(-2.3 * s, 17 * s, 1 * s), eyeColor, Enum.Material.Neon)
-	model.PrimaryPart = body
+	local built = BossModels.build(zone, boss.Position)
+	local model, body, head, base, s = built.Model, built.Body, built.Head, built.BaseColor, built.Scale
 
 	-- Cartel: nombre y barra de vida
 	local gui = Instance.new("BillboardGui")
 	gui.Name = "BossGui"
 	gui.Size = UDim2.fromOffset(280, 64)
-	gui.StudsOffset = Vector3.new(0, 5 * s, 0)
+	gui.StudsOffset = Vector3.new(0, 6 * s, 0)
 	gui.AlwaysOnTop = true
 	gui.MaxDistance = 300
 	gui.Parent = head
@@ -97,9 +66,12 @@ local function buildModel(boss)
 	name.Size = UDim2.new(1, 0, 0, 30)
 	name.BackgroundTransparency = 1
 	name.TextColor3 = Color3.new(1, 1, 1)
-	name.TextStrokeTransparency = 0.3
-	name.Font = Enum.Font.GothamBlack
-	name.TextSize = 24
+	name.Font = Enum.Font.FredokaOne
+	name.TextSize = 28
+	local nameStroke = Instance.new("UIStroke")
+	nameStroke.Thickness = 3
+	nameStroke.Color = Color3.fromRGB(20, 20, 30)
+	nameStroke.Parent = name
 	name.Text = ("%s  Nv.%d"):format(def.Name, boss.Index)
 	name.Parent = gui
 
@@ -120,8 +92,12 @@ local function buildModel(boss)
 	text.Size = UDim2.fromScale(1, 1)
 	text.BackgroundTransparency = 1
 	text.TextColor3 = Color3.new(1, 1, 1)
-	text.Font = Enum.Font.GothamBold
+	text.Font = Enum.Font.FredokaOne
 	text.TextSize = 16
+	local textStroke = Instance.new("UIStroke")
+	textStroke.Thickness = 2
+	textStroke.Color = Color3.fromRGB(20, 20, 30)
+	textStroke.Parent = text
 	text.ZIndex = 2
 	text.Parent = bar
 

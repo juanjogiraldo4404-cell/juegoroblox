@@ -7,6 +7,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Confirm = require(script.Parent.Confirm)
+local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local InventoryPanel = {}
 
@@ -40,7 +43,7 @@ local function addHeader(text: string, order: number)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextColor3 = Color3.fromRGB(255, 220, 80)
 	label.Font = Enum.Font.GothamBlack
-	label.TextSize = 18
+	label.TextSize = 22
 	label.Text = text
 	label.Parent = list
 end
@@ -55,6 +58,7 @@ local function addRow(item, placed: boolean, order: number)
 	row.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
 	row.Parent = list
 	Instance.new("UICorner").Parent = row
+	Theme.rarityGlow(row, rarity.UiColor)
 
 	local stripe = Instance.new("Frame")
 	stripe.Size = UDim2.new(0, 8, 1, 0)
@@ -68,11 +72,11 @@ local function addRow(item, placed: boolean, order: number)
 	name.Size = UDim2.new(1, if placed then -120 else -210, 0, 24)
 	name.BackgroundTransparency = 1
 	name.TextXAlignment = Enum.TextXAlignment.Left
-	name.TextColor3 = rarity.UiColor
 	name.Font = Enum.Font.GothamBold
 	name.TextSize = 18
 	name.Text = def.Name
 	name.Parent = row
+	Theme.rarityText(name, rarity.UiColor)
 
 	local info = Instance.new("TextLabel")
 	info.Position = UDim2.fromOffset(18, 28)
@@ -171,56 +175,19 @@ end
 function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	onIncome = onIncomeChanged
 
-	local button = Instance.new("TextButton")
-	button.Name = "InventoryButton"
-	button.AnchorPoint = Vector2.new(0, 1)
-	button.Position = UDim2.new(0, 152, 1, -40)
-	button.Size = UDim2.fromOffset(150, 50)
-	button.BackgroundColor3 = Color3.fromRGB(150, 90, 30)
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 22
-	button.Text = "Inventario"
-	button.Parent = gui
-	Instance.new("UICorner").Parent = button
+	local sideButton = SideBar.add({ Name = "Inventory", Icon = "🎒", Label = "Inventario", Palette = Theme.Palette.Orange, Order = 3 })
 
 	panel = Instance.new("Frame")
 	panel.Name = "InventoryPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(440, 500)
-	panel.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+	panel.Size = UDim2.fromOffset(460, 520)
 	panel.Visible = false
 	panel.Parent = gui
-	Instance.new("UICorner").Parent = panel
-
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -50, 0, 40)
-	title.Position = UDim2.fromOffset(12, 4)
-	title.BackgroundTransparency = 1
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.Font = Enum.Font.GothamBlack
-	title.TextSize = 26
-	title.Text = "Inventario"
-	title.Parent = panel
-
-	local close = Instance.new("TextButton")
-	close.Size = UDim2.fromOffset(32, 32)
-	close.Position = UDim2.new(1, -40, 0, 8)
-	close.BackgroundColor3 = Color3.fromRGB(190, 55, 55)
-	close.TextColor3 = Color3.new(1, 1, 1)
-	close.Font = Enum.Font.GothamBold
-	close.TextSize = 18
-	close.Text = "X"
-	close.Parent = panel
-	Instance.new("UICorner").Parent = close
-	close.Activated:Connect(function()
-		panel.Visible = false
-	end)
+	PanelKit.decorate(panel, "Inventario", Theme.Palette.Orange)
 
 	incomeText = Instance.new("TextLabel")
-	incomeText.Position = UDim2.fromOffset(12, 44)
+	incomeText.Position = UDim2.fromOffset(12, 50)
 	incomeText.Size = UDim2.new(1, -24, 0, 22)
 	incomeText.BackgroundTransparency = 1
 	incomeText.TextXAlignment = Enum.TextXAlignment.Left
@@ -230,8 +197,8 @@ function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	incomeText.Parent = panel
 
 	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 74)
-	list.Size = UDim2.new(1, -24, 1, -86)
+	list.Position = UDim2.fromOffset(12, 82)
+	list.Size = UDim2.new(1, -24, 1, -94)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 6
@@ -243,7 +210,7 @@ function InventoryPanel.init(gui: ScreenGui, onIncomeChanged)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
 
-	button.Activated:Connect(function()
+	sideButton.Button.Activated:Connect(function()
 		panel.Visible = not panel.Visible
 		if panel.Visible then
 			rebuild()

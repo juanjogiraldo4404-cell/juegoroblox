@@ -8,13 +8,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local RewardsPanel = {}
 
 local ROW_COLOR = Color3.fromRGB(40, 40, 48)
 local GREEN_TEXT = Color3.fromRGB(120, 230, 140)
 
-local panel, content, tabs, openButton
+local panel, content, tabs, openButton, sideEntry
 local currentTab = "Diaria"
 
 -- Estados recibidos del servidor (con el momento de recepción para contar localmente)
@@ -50,26 +52,27 @@ local function makeRow(order: number, height: number, color: Color3?): Frame
 	return row
 end
 
--- ¿Hay algo para cobrar? (para el aviso del botón)
-local function hasPending(): boolean
+-- Número de recompensas listas para cobrar (para el globo del botón)
+local function pendingCount(): number
+	local count = 0
 	if daily and (daily.CanClaim or dailyLeft() <= 0) then
-		return true
+		count += 1
 	end
 	if playtime then
 		for _, reward in playtime.Rewards do
 			if not reward.Claimed and elapsedPlaytime() >= reward.Minutes * 60 then
-				return true
+				count += 1
 			end
 		end
 	end
 	if missions then
 		for _, mission in missions.List do
 			if not mission.Claimed and mission.Progress >= mission.Target then
-				return true
+				count += 1
 			end
 		end
 	end
-	return false
+	return count
 end
 
 -- ---------------------------------------------------------------------------
@@ -275,17 +278,14 @@ local function rebuild()
 end
 
 local function updateButton()
-	openButton.Text = if hasPending() then "Recompensas (!)" else "Recompensas"
-	openButton.BackgroundColor3 = if hasPending() then PanelKit.GOLD else Color3.fromRGB(90, 70, 160)
+	sideEntry.setBadge(pendingCount())
 end
 
 function RewardsPanel.init(gui: ScreenGui)
-	openButton = PanelKit.makeButton(gui, "Recompensas", Color3.fromRGB(90, 70, 160), UDim2.fromOffset(150, 44), UDim2.new(1, -16, 0, 68))
-	openButton.Name = "RewardsButton"
-	openButton.AnchorPoint = Vector2.new(1, 0)
-	openButton.TextSize = 20
+	sideEntry = SideBar.add({ Name = "Rewards", Icon = "🎁", Label = "Premios", Palette = Theme.Palette.Pink, Order = 2 })
+	openButton = sideEntry.Button
 
-	local created = PanelKit.createPanel(gui, "RewardsPanel", "Recompensas", 480, 520)
+	local created = PanelKit.createPanel(gui, "RewardsPanel", "Recompensas", 480, 520, Theme.Palette.Pink)
 	panel = created.Frame
 	content = PanelKit.createList(created.Body)
 	tabs = PanelKit.createTabs(panel, { "Diaria", "Tiempo", "Misiones", "Códigos" }, function(name)

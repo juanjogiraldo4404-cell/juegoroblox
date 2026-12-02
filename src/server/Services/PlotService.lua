@@ -17,15 +17,18 @@ local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local IncomeService = require(script.Parent.IncomeService)
+local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local PlotService = {}
 
 local teleportRemote = Remotes.getEvent("TeleportToPlot")
 local notifyRemote = Remotes.getEvent("Notify")
 
-local FLOOR_FREE_COLOR = Color3.fromRGB(120, 125, 130)
-local FLOOR_OWNED_COLOR = Color3.fromRGB(95, 140, 190)
-local PEDESTAL_COLOR = Color3.fromRGB(70, 70, 78)
+local FLOOR_FREE_COLOR = Color3.fromRGB(170, 175, 190)
+local FLOOR_OWNED_COLOR = Color3.fromRGB(150, 205, 245)
+local BORDER_FREE_COLOR = Color3.fromRGB(110, 115, 130)
+local BORDER_OWNED_COLOR = Color3.fromRGB(70, 220, 255)
+local PEDESTAL_COLOR = Color3.fromRGB(235, 235, 245)
 local PEDESTAL_HEIGHT = 1.5
 local MIN_SPACING = 5
 
@@ -78,10 +81,13 @@ local function makeBillboard(parent: BasePart, offset: Vector3, width: number, h
 		label.Size = UDim2.new(1, 0, 0.5, 0)
 		label.Position = UDim2.fromScale(0, (i - 1) * 0.5)
 		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBold
+		label.Font = Enum.Font.FredokaOne
 		label.TextScaled = true
 		label.TextColor3 = Color3.new(1, 1, 1)
-		label.TextStrokeTransparency = 0.4
+		local stroke = Instance.new("UIStroke")
+		stroke.Thickness = 2.5
+		stroke.Color = Color3.fromRGB(20, 20, 30)
+		stroke.Parent = label
 		label.Parent = gui
 		labels[i] = label
 	end
@@ -91,6 +97,30 @@ end
 -- ---------------------------------------------------------------------------
 -- Parcela: tamaño, cartel y pedestales
 -- ---------------------------------------------------------------------------
+
+-- Bordes de neón y postes en las esquinas (siguen al tamaño de la suelo; crecen con los rebirths)
+local function updateBorders(plot)
+	local floor = plot.Floor
+	local sx, sz, top = floor.Size.X, floor.Size.Z, floor.Size.Y / 2
+	local color = if plot.Owner then BORDER_OWNED_COLOR else BORDER_FREE_COLOR
+	local specs = {
+		{ Vector3.new(sx + 0.8, 0.7, 0.8), Vector3.new(0, 0, sz / 2) },
+		{ Vector3.new(sx + 0.8, 0.7, 0.8), Vector3.new(0, 0, -sz / 2) },
+		{ Vector3.new(0.8, 0.7, sz + 0.8), Vector3.new(sx / 2, 0, 0) },
+		{ Vector3.new(0.8, 0.7, sz + 0.8), Vector3.new(-sx / 2, 0, 0) },
+	}
+	for i, spec in specs do
+		local border = plot.Borders[i]
+		border.Size = spec[1]
+		border.CFrame = floor.CFrame * CFrame.new(spec[2] + Vector3.new(0, top + 0.35, 0))
+		border.Color = color
+	end
+	local corners = { { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }
+	for i, c in corners do
+		plot.Posts[i].CFrame = floor.CFrame * CFrame.new(c[1] * sx / 2, top + 1.4, c[2] * sz / 2)
+		plot.Posts[i].Color = if plot.Owner then Color3.fromRGB(245, 250, 255) else Color3.fromRGB(190, 190, 200)
+	end
+end
 
 local function levelFor(rebirths: number): number
 	return math.floor(rebirths / Config.Plot.GrowthEvery)
@@ -104,6 +134,9 @@ local function setSize(plot, level: number)
 		x, z = math.min(x, Config.Plot.MaxSize), math.min(z, Config.Plot.MaxSize)
 	end
 	floor.Size = Vector3.new(x, floor.Size.Y, z)
+	if plot.Borders then
+		updateBorders(plot)
+	end
 end
 
 local function placeSign(plot)
@@ -116,6 +149,9 @@ local function setOwnerVisuals(plot)
 	local owner = plot.Owner
 	plot.Model:SetAttribute("OwnerUserId", owner and owner.UserId or nil)
 	plot.Floor.Color = if owner then FLOOR_OWNED_COLOR else FLOOR_FREE_COLOR
+	if plot.Borders then
+		updateBorders(plot)
+	end
 	plot.Board[1].Text = if owner then "Parcela de" else "Parcela"
 	plot.Board[2].Text = if owner then owner.DisplayName else "libre"
 end
@@ -240,10 +276,19 @@ local function refresh(player)
 	end
 	for index, pos in positions do
 		local pedestalCf = floor.CFrame * CFrame.new(pos.X, floor.Size.Y / 2 + PEDESTAL_HEIGHT / 2, pos.Y)
-		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, Enum.Material.Concrete, plot.Content)
+		local pedestal = makePart("Pedestal" .. index, Vector3.new(width, PEDESTAL_HEIGHT, width), pedestalCf, PEDESTAL_COLOR, Enum.Material.Marble, plot.Content)
 		local item = itemAt[index]
 		local def = item and Config.ItemById[item.ItemId]
 		if def then
+			-- Marble teñido por rareza; desde Épico un aro de Neón en la base
+			local rarity = Config.Rarities[def.Rarity]
+			pedestal.Color = rarity.UiColor:Lerp(Color3.new(1, 1, 1), 0.8)
+			if rarity.CinematicLevel >= 2 then
+				local ring = makePart("Aro", Vector3.new(0.35, width + 0.6, width + 0.6), pedestalCf * CFrame.new(0, -PEDESTAL_HEIGHT / 2 + 0.2, 0) * CFrame.Angles(0, 0, math.rad(90)), rarity.UiColor, Enum.Material.Neon, plot.Content)
+				ring.Shape = Enum.PartType.Cylinder
+				ring.CanCollide = false
+				ring.CastShadow = false
+			end
 			buildItem(plot, def, pedestal.Position + floor.CFrame.UpVector * (PEDESTAL_HEIGHT / 2))
 		else
 			pedestal.Transparency = 0.35
@@ -269,11 +314,28 @@ local function registerPlot(model: Instance, generated: boolean)
 	sign.CanCollide = false
 	local board = makeBillboard(sign, Vector3.new(0, 6, 0), 240, 80, 150)
 
+	-- Suelo de material bonito + bordes de neón y postes (los crea registerPlot también para parcelas propias)
+	if generated then
+		floor.Material = Enum.Material.Marble
+	end
+	local borders, posts = {}, {}
+	for i = 1, 4 do
+		local border = makePart("Borde", Vector3.new(1, 1, 1), floor.CFrame, BORDER_FREE_COLOR, Enum.Material.Neon, model)
+		border.CanCollide = false
+		border.CastShadow = false
+		borders[i] = border
+		local post = makePart("Poste", Vector3.new(1.6, 2.8, 1.6), floor.CFrame, Color3.new(1, 1, 1), Enum.Material.Marble, model)
+		post.CanCollide = false
+		post.CastShadow = false
+		posts[i] = post
+	end
+
 	local plot = {
-		Model = model, Floor = floor, Content = content, Sign = sign, Board = board,
+		Model = model, Floor = floor, Content = content, Sign = sign, Board = board, Borders = borders, Posts = posts,
 		BaseSize = Vector3.new(floor.Size.X, 0, floor.Size.Z), Generated = generated,
 		Owner = nil, SlotOf = {}, Level = 0,
 	}
+	updateBorders(plot)
 	placeSign(plot)
 	setOwnerVisuals(plot)
 	table.insert(plots, plot)
@@ -289,8 +351,8 @@ local function generatePlots(): Folder
 	local totalX, totalZ = P.Columns * P.CellSize, rows * P.CellSize
 	local origin = Vector3.new(0, 0, -playa) -- esquina de la Base (x = inicio de la Playa)
 
-	makePart("BasePlatform", Vector3.new(totalX, 2, totalZ), CFrame.new(origin + Vector3.new(totalX / 2, -1, -totalZ / 2)), Color3.fromRGB(190, 175, 130), Enum.Material.Sand, folder)
-	local banner = makePart("BaseSignPole", Vector3.new(1, 10, 1), CFrame.new(origin + Vector3.new(totalX / 2, 5, 3)), Color3.fromRGB(60, 60, 65), Enum.Material.Metal, folder)
+	WorldBuilder.buildBase(origin, totalX, totalZ, folder) -- terreno de césped, senderos, farolas y setos
+	local banner = makePart("BaseSignPole", Vector3.new(1, 10, 1), CFrame.new(origin + Vector3.new(totalX / 2, 5, 3)), Color3.fromRGB(235, 235, 245), Enum.Material.Marble, folder)
 	banner.CanCollide = false
 	local labels = makeBillboard(banner, Vector3.new(0, 7, 0), 320, 90, 200)
 	labels[1].Text = "BASE"
@@ -301,7 +363,7 @@ local function generatePlots(): Folder
 		local center = origin + Vector3.new((col + 0.5) * P.CellSize, 0, -(row + 0.5) * P.CellSize)
 		local model = Instance.new("Model")
 		model.Name = "Plot" .. i
-		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), CFrame.new(center + Vector3.new(0, 0.2, 0)), FLOOR_FREE_COLOR, Enum.Material.SmoothPlastic, model)
+		makePart("Floor", Vector3.new(P.BaseSize, 0.4, P.BaseSize), CFrame.new(center + Vector3.new(0, 0.2, 0)), FLOOR_FREE_COLOR, Enum.Material.Marble, model)
 		model.Parent = folder
 	end
 	folder.Parent = Workspace

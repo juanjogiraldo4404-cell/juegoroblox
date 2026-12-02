@@ -103,7 +103,7 @@ local function buildGui(part: BasePart, boardDef): { TextLabel }
 	title.Size = UDim2.new(1, 0, 0, 50)
 	title.BackgroundColor3 = Color3.fromRGB(230, 170, 30)
 	title.TextColor3 = Color3.fromRGB(25, 25, 30)
-	title.Font = Enum.Font.GothamBlack
+	title.Font = Enum.Font.FredokaOne
 	title.TextSize = 32
 	title.Text = "TOP " .. Config.Leaderboards.Size .. " · " .. boardDef.Title
 	title.Parent = background
@@ -117,7 +117,7 @@ local function buildGui(part: BasePart, boardDef): { TextLabel }
 		row.BackgroundColor3 = if rank % 2 == 0 then Color3.fromRGB(32, 35, 46) else Color3.fromRGB(26, 28, 38)
 		row.BorderSizePixel = 0
 		row.TextColor3 = if rank == 1 then Color3.fromRGB(255, 215, 0) else Color3.fromRGB(235, 235, 240)
-		row.Font = Enum.Font.GothamBold
+		row.Font = Enum.Font.FredokaOne
 		row.TextSize = 22
 		row.TextXAlignment = Enum.TextXAlignment.Left
 		row.Text = ("  %d.  ---"):format(rank)

@@ -9,7 +9,7 @@ default.project.json
 src/
   shared/   -> ReplicatedStorage/Shared (Config, NumberFormat, Remotes)
   server/   -> ServerScriptService/Server (Main.server.lua, Services/)
-  client/   -> StarterPlayer/StarterPlayerScripts/Client (Main.client.lua, UI/)
+  client/   -> StarterPlayer/StarterPlayerScripts/Client (Main.client.lua, Ambience, BossAnimator, UI/)
 assets/
   sounds/   -> mp3 para subir a Roblox (no se sincronizan con Rojo)
 ```
@@ -121,6 +121,28 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 - **Clasificaciones globales** (`LeaderboardService`, OrderedDataStore): Fuerza máxima total (`data.MaxStrength`, no se pierde al hacer rebirth), Rebirths y Dinero/s. Se escribe y se lee cada 180 s (`Config.Leaderboards.UpdateInterval`). Tableros físicos con `SurfaceGui` (top 10) generados en la Playa; para usar los tuyos crea `Workspace.Leaderboards/<MaxStrength|Rebirths|Income>` (BasePart; el tablero se pinta en su cara trasera, +Z local).
 - **Datos en versión 7** (migración 6 -> 7: `ProcessedReceipts`, `Settings`, `MaxStrength`, `Daily`, `RedeemedCodes`, `Missions`).
 
+## Aspecto visual
+
+**Recomendado: en Studio pon `Lighting > Technology = Future`** (Explorer > Lighting > Propiedades). Es una propiedad que los scripts no pueden cambiar y es la que da las sombras, reflejos y la atmósfera que usa `Ambience`. Con `ShadowMap` o `Voxel` el juego funciona pero se ve más plano. En móviles de gama baja Roblox degrada solo la calidad.
+
+**Mapa con Terrain** (`WorldBuilder`, `WorldProps`, `BossModels` en `src/server/Services/`; solo se genera si no existe `Workspace.Zones`):
+- Cada zona usa `Workspace.Terrain` (FillBlock/FillBall/FillCylinder) con su material y relieve: Playa (Sand + Water, palmeras, muelle, boyas), Selva (Grass/LeafyGrass, árboles con lianas, rocas, setas brillantes), Volcán (Basalt + CrackedLava, dos volcanes con humo y brasas, charcas de lava neón con Fire), Glaciar (Snow/Glacier/Ice, lagos helados, montañas nevadas, pinos con nieve, muñecos), Cielo (isla de Grass con base de roca, nubes SmoothPlastic/ForceField, islas flotantes, arcoíris) y Espacio (Asphalt/Slate, cristales neón, asteroides, estrellas y planetas).
+- Decoración procedural con semilla fija (`Config.World.Seed`, `Random.new`): el mapa es idéntico en cada servidor. Todo está anclado, la decoración pequeña no proyecta sombra y el follaje no tiene colisión.
+- Caminos (material por zona), transiciones con manchas mezcladas en cada frontera, arco de entrada con cartel `SurfaceGui` (FredokaOne con trazo) y pad de inicio de mármol con anillo de neón.
+- Máquinas con modelo reconocible: banco con barra y discos, saco de boxeo y cinta de correr (material y color según la zona; los discos crecen y brillan en las zonas altas). La `BasePart` con el Id de la máquina es una zona de interacción invisible (contrato de `ZoneService` sin cambios).
+- Jefes (`BossModels`): modelo grande de ~35 partes soldadas con ojos de neón, cuernos, dientes y adornos por zona (corona, pelaje, grietas de lava, púas de hielo, alas y halo, esferas orbitales). `src/client/BossAnimator.lua` los anima solo en el cliente (respiración/flotación, balanceo de brazos, cabeza, alas, halo y órbitas); solo se animan los cercanos a la cámara.
+- Parcelas: suelo de mármol, bordes de neón y postes que siguen al tamaño, pedestales de Marble teñidos por rareza con aro de Neon desde Épico; la Base tiene césped, senderos, farolas y setos.
+- Un mapa propio (`Workspace.Zones`, `Workspace.Plots`) sigue funcionando con los mismos contratos y no se toca.
+
+**Ambientación por zona** (`src/client/Ambience.lua`): según la X del jugador se hace tween de `Lighting` (ClockTime, Ambient, OutdoorAmbient, niebla), `Atmosphere`, `ColorCorrection`, `Bloom`, `SunRays` y `Sky` (estrellas en el Espacio). Hay partículas ambientales alrededor del jugador (brisa en la Playa, hojas en la Selva, ceniza/brasas en el Volcán, nieve en el Glaciar, volutas en el Cielo, estrellas en el Espacio). Los efectos se llaman `AT_Ambience_*` y no chocan con las cinemáticas. Música/ambiente: `Config.Sounds.AmbiencePlaya/Selva/Volcan/Glaciar/Cielo/Espacio` están en `0` (TODO); con un id distinto de 0 se reproducen en bucle con crossfade al cambiar de zona.
+
+**UI estilo simulador** (`src/client/UI/Theme.lua`, `SideBar.lua`, `PanelKit.lua`, `HUD.lua`):
+- Fuente `FredokaOne` y trazos negros gruesos en todo; botones de esquinas 0.25 con degradado de dos tonos, trazo oscuro, sombra y animación hover (1.08) / click (0.92) con sonido `Config.Sounds.Click` (0 = silencio).
+- Columna izquierda de botones cuadrados con icono emoji y etiqueta (🛒 Tienda, 🎁 Premios, 🎒 Inventario, 🌍 Zonas, ♻️ Rebirth, 🤝 Intercambio, 🏠 Parcela) y globo rojo con número en la esquina (Premios: recompensas por cobrar). En pantallas bajas usa dos columnas y se reduce.
+- Píldoras de Fuerza 💪 y Monedas 💰 arriba al centro con conteo animado y "pop" al cambiar, dinero/s debajo; chips de boosts con icono y mm:ss arriba a la derecha; botón ENTRENAR verde grande abajo al centro y ATACAR rojo a su lado (apilado encima en pantallas estrechas para no tapar los controles táctiles de la esquina inferior derecha).
+- Ventanas (`PanelKit.decorate`/`createPanel`): barra de título de color, botón X rojo redondo, fondo con degradado, `UIScale` según `ViewportSize` (móvil), animación de apertura (escala desde 0.8 + fade) y cierre automático de las demás ventanas. Tarjetas de objetos con borde brillante del color de rareza y nombre con degradado de rareza. Toasts y confirmaciones con el mismo estilo.
+- Los paneles antiguos se restilizan automáticamente (`Theme.autoStyle`): fuente, trazo, esquinas y hover.
+
 ## TODO del usuario (pasos manuales)
 
 1. **Sonidos:** subir los mp3 de `assets/sounds/` a Creator Hub y pegar los ids en `Config.Sounds` (ver sección "Sonidos").
@@ -128,7 +150,8 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 3. **Game Passes:** crear 4 pases (Auto-entrenar, x2 Dinero, +4 Espacios, Suerte+), ponerles precio y pegar los ids en `Config.Passes`.
 4. **MaxPlayers = 8:** Game Settings > Basic Info (o Studio > Game Settings > Players > Maximum Players). Las 8 parcelas solo alcanzan para 8 jugadores.
 5. **Activar API services** (Game Settings > Security > Enable Studio Access to API Services) para probar DataStore, OrderedDataStore y compras en Studio.
-6. Opcional: cambiar/añadir códigos en `Config.Retention.Codes` y ajustar el balance de recompensas.
+6. Studio: `Lighting > Technology = Future` (ver "Aspecto visual"). Opcional: ids de `Config.Sounds.Ambience<Zona>` y `Click`.
+7. Opcional: cambiar/añadir códigos en `Config.Retention.Codes` y ajustar el balance de recompensas.
 
 ## Cómo publicar
 
@@ -141,7 +164,7 @@ Flujo de juego: **el jefe suelta un objeto -> se guarda en la parcela (`PlotItem
 
 ## Sonidos
 
-`Config.Sounds` tiene una clave por sonido y todos los ids están en `0`: con id 0 el juego no reproduce nada. Claves: `LootEpic`, `LootLegendary`, `LootMythic`, `LootSecret`, `SecretAnnouncement`, `BossHit`, `BossDefeated`, `Train`, `Purchase`, `Rebirth`.
+`Config.Sounds` tiene una clave por sonido y todos los ids están en `0`: con id 0 el juego no reproduce nada. Claves: `LootEpic`, `LootLegendary`, `LootMythic`, `LootSecret`, `SecretAnnouncement`, `BossHit`, `BossDefeated`, `Train`, `Purchase`, `Rebirth`, `Click` y `Ambience<Zona>` (Playa, Selva, Volcan, Glaciar, Cielo, Espacio; en bucle con crossfade).
 
 Cómo activar un sonido:
 

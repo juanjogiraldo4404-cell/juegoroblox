@@ -72,6 +72,7 @@ Config.World = {
 	ZoneWidth = 120, -- ancho (eje Z)
 	MaxInteractDistance = 18, -- distancia máxima jugador-máquina validada en servidor
 	TeleportCooldown = 1, -- segundos mínimos entre teletransportes pedidos por el cliente
+	Seed = 20250601, -- semilla de la decoración procedural (WorldBuilder): mismo mapa en cada servidor
 }
 
 -- Zonas ordenadas por progresión. Son de libre recorrido: no hay barreras. Una zona se "descubre"
@@ -311,6 +312,14 @@ Config.Sounds = {
 	Train = 0, -- subir assets/sounds/train.mp3 a Roblox y pegar el id
 	Purchase = 0, -- subir assets/sounds/purchase.mp3 a Roblox y pegar el id
 	Rebirth = 0, -- subir assets/sounds/rebirth.mp3 a Roblox y pegar el id
+	Click = 0, -- clic de botones de la UI (assets/sounds/click.mp3)
+	-- Música/ambiente por zona (bucle con crossfade, lo reproduce src/client/Ambience.lua). TODO: pegar ids.
+	AmbiencePlaya = 0, -- TODO: olas y gaviotas
+	AmbienceSelva = 0, -- TODO: pájaros y grillos
+	AmbienceVolcan = 0, -- TODO: lava y retumbos
+	AmbienceGlaciar = 0, -- TODO: viento helado
+	AmbienceCielo = 0, -- TODO: viento suave y coros
+	AmbienceEspacio = 0, -- TODO: zumbido espacial
 }
 
 -- Rebirth. El rebirth n (n = rebirths actuales) exige:

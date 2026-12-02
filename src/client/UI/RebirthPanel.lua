@@ -9,6 +9,9 @@ local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Confirm = require(script.Parent.Confirm)
 local PassState = require(script.Parent.Parent.PassState)
+local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local RebirthPanel = {}
 
@@ -78,57 +81,20 @@ local function rebuild()
 end
 
 function RebirthPanel.init(gui: ScreenGui)
-	local button = Instance.new("TextButton")
-	button.Name = "RebirthButton"
-	button.AnchorPoint = Vector2.new(0, 1)
-	button.Position = UDim2.new(0, 318, 1, -40)
-	button.Size = UDim2.fromOffset(130, 50)
-	button.BackgroundColor3 = Color3.fromRGB(170, 120, 20)
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 22
-	button.Text = "Rebirth"
-	button.Parent = gui
-	Instance.new("UICorner").Parent = button
+	local sideButton = SideBar.add({ Name = "Rebirth", Icon = "♻️", Label = "Rebirth", Palette = Theme.Palette.Purple, Order = 5 })
 
 	panel = Instance.new("Frame")
 	panel.Name = "RebirthPanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.Size = UDim2.fromOffset(420, 470)
-	panel.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 	panel.Visible = false
 	panel.Parent = gui
-	Instance.new("UICorner").Parent = panel
-
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -50, 0, 40)
-	title.Position = UDim2.fromOffset(12, 4)
-	title.BackgroundTransparency = 1
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.Font = Enum.Font.GothamBlack
-	title.TextSize = 26
-	title.Text = "Rebirth"
-	title.Parent = panel
-
-	local close = Instance.new("TextButton")
-	close.Size = UDim2.fromOffset(32, 32)
-	close.Position = UDim2.new(1, -40, 0, 8)
-	close.BackgroundColor3 = Color3.fromRGB(190, 55, 55)
-	close.TextColor3 = Color3.new(1, 1, 1)
-	close.Font = Enum.Font.GothamBold
-	close.TextSize = 18
-	close.Text = "X"
-	close.Parent = panel
-	Instance.new("UICorner").Parent = close
-	close.Activated:Connect(function()
-		panel.Visible = false
-	end)
+	PanelKit.decorate(panel, "Rebirth", Theme.Palette.Purple)
 
 	content = Instance.new("Frame")
-	content.Position = UDim2.fromOffset(16, 52)
-	content.Size = UDim2.new(1, -32, 1, -130)
+	content.Position = UDim2.fromOffset(16, 58)
+	content.Size = UDim2.new(1, -32, 1, -136)
 	content.BackgroundTransparency = 1
 	content.Parent = panel
 	local layout = Instance.new("UIListLayout")
@@ -155,7 +121,7 @@ function RebirthPanel.init(gui: ScreenGui)
 		end)
 	end)
 
-	button.Activated:Connect(function()
+	sideButton.Button.Activated:Connect(function()
 		panel.Visible = not panel.Visible
 		if panel.Visible then
 			rebuild()

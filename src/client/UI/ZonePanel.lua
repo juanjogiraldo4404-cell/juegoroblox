@@ -8,6 +8,9 @@ local Workspace = game:GetService("Workspace")
 local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
+local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local ZonePanel = {}
 
@@ -129,56 +132,19 @@ local function onState(newState)
 end
 
 function ZonePanel.init(gui: ScreenGui)
-	local button = Instance.new("TextButton")
-	button.Name = "ZonesButton"
-	button.AnchorPoint = Vector2.new(0, 1)
-	button.Position = UDim2.new(0, 16, 1, -40)
-	button.Size = UDim2.fromOffset(120, 50)
-	button.BackgroundColor3 = Color3.fromRGB(50, 90, 200)
-	button.TextColor3 = Color3.new(1, 1, 1)
-	button.Font = Enum.Font.GothamBold
-	button.TextSize = 22
-	button.Text = "Zonas"
-	button.Parent = gui
-	Instance.new("UICorner").Parent = button
+	local sideButton = SideBar.add({ Name = "Zones", Icon = "🌍", Label = "Zonas", Palette = Theme.Palette.Blue, Order = 4 })
 
 	panel = Instance.new("Frame")
 	panel.Name = "ZonePanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
-	panel.Size = UDim2.fromOffset(380, 440)
-	panel.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+	panel.Size = UDim2.fromOffset(400, 460)
 	panel.Visible = false
 	panel.Parent = gui
-	Instance.new("UICorner").Parent = panel
-
-	local title = Instance.new("TextLabel")
-	title.Size = UDim2.new(1, -50, 0, 40)
-	title.Position = UDim2.fromOffset(12, 4)
-	title.BackgroundTransparency = 1
-	title.TextXAlignment = Enum.TextXAlignment.Left
-	title.TextColor3 = Color3.new(1, 1, 1)
-	title.Font = Enum.Font.GothamBlack
-	title.TextSize = 26
-	title.Text = "Zonas"
-	title.Parent = panel
-
-	local close = Instance.new("TextButton")
-	close.Size = UDim2.fromOffset(32, 32)
-	close.Position = UDim2.new(1, -40, 0, 8)
-	close.BackgroundColor3 = Color3.fromRGB(190, 55, 55)
-	close.TextColor3 = Color3.new(1, 1, 1)
-	close.Font = Enum.Font.GothamBold
-	close.TextSize = 18
-	close.Text = "X"
-	close.Parent = panel
-	Instance.new("UICorner").Parent = close
-	close.Activated:Connect(function()
-		panel.Visible = false
-	end)
+	PanelKit.decorate(panel, "Zonas", Theme.Palette.Blue)
 
 	machineLabel = Instance.new("TextLabel")
-	machineLabel.Position = UDim2.fromOffset(12, 44)
+	machineLabel.Position = UDim2.fromOffset(12, 50)
 	machineLabel.Size = UDim2.new(1, -150, 0, 22)
 	machineLabel.BackgroundTransparency = 1
 	machineLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -190,7 +156,7 @@ function ZonePanel.init(gui: ScreenGui)
 	local plotButton = Instance.new("TextButton")
 	plotButton.Name = "PlotButton"
 	plotButton.AnchorPoint = Vector2.new(1, 0)
-	plotButton.Position = UDim2.new(1, -12, 0, 42)
+	plotButton.Position = UDim2.new(1, -12, 0, 50)
 	plotButton.Size = UDim2.fromOffset(124, 26)
 	plotButton.BackgroundColor3 = Color3.fromRGB(50, 90, 200)
 	plotButton.TextColor3 = Color3.new(1, 1, 1)
@@ -205,8 +171,8 @@ function ZonePanel.init(gui: ScreenGui)
 	end)
 
 	list = Instance.new("ScrollingFrame")
-	list.Position = UDim2.fromOffset(12, 74)
-	list.Size = UDim2.new(1, -24, 1, -86)
+	list.Position = UDim2.fromOffset(12, 82)
+	list.Size = UDim2.new(1, -24, 1, -94)
 	list.BackgroundTransparency = 1
 	list.BorderSizePixel = 0
 	list.ScrollBarThickness = 6
@@ -218,7 +184,7 @@ function ZonePanel.init(gui: ScreenGui)
 	layout.SortOrder = Enum.SortOrder.LayoutOrder
 	layout.Parent = list
 
-	button.Activated:Connect(function()
+	sideButton.Button.Activated:Connect(function()
 		panel.Visible = not panel.Visible
 	end)
 

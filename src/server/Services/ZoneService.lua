@@ -1,5 +1,5 @@
 --!nonstrict
--- Zonas y máquinas: genera el mapa (si no existe Workspace.Zones), compra/uso de máquinas
+-- Zonas y máquinas: genera el mapa con Terrain (WorldBuilder) si no existe Workspace.Zones, compra/uso de máquinas
 -- y teletransporte a zonas descubiertas. Las zonas son de libre recorrido (sin barreras).
 -- Todo autoritativo en el servidor.
 --
@@ -18,6 +18,7 @@ local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local DataService = require(script.Parent.DataService)
 local TrainingService = require(script.Parent.TrainingService)
 local Sfx = require(script.Parent.Parent.Sfx)
+local WorldBuilder = require(script.Parent.WorldBuilder)
 
 local ZoneService = {}
 
@@ -134,81 +135,14 @@ end
 -- Generación del mapa
 -- ---------------------------------------------------------------------------
 
-local function makePart(name: string, size: Vector3, position: Vector3, color: Color3, parent: Instance): Part
-	local part = Instance.new("Part")
-	part.Name = name
-	part.Size = size
-	part.Position = position
-	part.Color = color
-	part.Anchored = true
-	part.TopSurface = Enum.SurfaceType.Smooth
-	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.Parent = parent
-	return part
-end
-
-local function makeBillboard(parent: BasePart, text: string, offset: Vector3, width: number, height: number)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(width, height)
-	gui.StudsOffset = offset
-	gui.MaxDistance = 120
-	gui.Parent = parent
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
-	label.BackgroundTransparency = 0.25
-	label.TextColor3 = Color3.new(1, 1, 1)
-	label.Font = Enum.Font.GothamBold
-	label.TextScaled = true
-	label.Text = text
-	label.Parent = gui
-	Instance.new("UICorner").Parent = label
-end
-
 local function buildZone(index: number, root: Instance)
 	local zone = Config.Zones[index]
-	local L, W = Config.World.ZoneLength, Config.World.ZoneWidth
-	local startX = (index - 1) * L
 	local folder = Instance.new("Folder")
 	folder.Name = zone.Id
-
-	-- Plataforma (cara superior en y = 0)
-	makePart("Platform", Vector3.new(L, 2, W), Vector3.new(startX + L / 2, -1, 0), zone.Color, folder).Material = Enum.Material.Slate
-
-	-- Punto de aparición/teletransporte
-	local start = makePart("Start", Vector3.new(4, 1, 4), Vector3.new(startX + 25, 0.5, 0), zone.Color, folder)
-	start.Transparency = 1
-	start.CanCollide = false
-	start.CanTouch = false
-
-	-- Cartel con nombre y fuerza recomendada
-	local pole = makePart("SignPole", Vector3.new(1, 10, 1), Vector3.new(startX + 12, 5, W / 2 - 8), Color3.fromRGB(60, 60, 65), folder)
-	makeBillboard(pole, zone.Name .. "\n" .. Config.describeRecommended(zone), Vector3.new(0, 7, 0), 300, 90)
-
-	-- Máquinas
-	local count = #zone.Machines
-	for n, machine in zone.Machines do
-		local z = (n - (count + 1) / 2) * 24
-		local part = makePart(machine.Id, Vector3.new(6, 6, 6), Vector3.new(startX + L / 2, 3, z), zone.Color:Lerp(Color3.new(0.2, 0.2, 0.2), 0.5), folder)
-		part.Material = Enum.Material.Metal
-		makeBillboard(part, ("%s  x%s"):format(machine.Name, NumberFormat.format(machine.Multiplier)), Vector3.new(0, 6, 0), 200, 40)
-	end
-
+	-- Terreno, camino, arco, máquinas y decoración (ver WorldBuilder)
+	WorldBuilder.populateZone(index, folder)
 	folder.Parent = root
 	return folder
-end
-
-local function buildSpawn(zonesFolder: Instance)
-	if Workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
-		return
-	end
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "Spawn"
-	spawn.Size = Vector3.new(8, 1, 8)
-	spawn.Position = Vector3.new(15, 0.5, 0)
-	spawn.Anchored = true
-	spawn.Neutral = true
-	spawn.Parent = zonesFolder
 end
 
 -- Conecta prompts de una carpeta de zona (generada o propia)
@@ -253,7 +187,10 @@ function ZoneService.init()
 		for index in Config.Zones do
 			buildZone(index, zonesRoot)
 		end
-		buildSpawn(zonesRoot)
+		WorldBuilder.buildTransitions()
+		if not Workspace:FindFirstChildWhichIsA("SpawnLocation", true) then
+			WorldBuilder.buildSpawn(zonesRoot)
+		end
 		zonesRoot.Parent = Workspace
 	end
 

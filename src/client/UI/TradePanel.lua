@@ -9,6 +9,9 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local NumberFormat = require(ReplicatedStorage.Shared.NumberFormat)
 local Remotes = require(ReplicatedStorage.Shared.Remotes)
 local Toast = require(script.Parent.Toast)
+local PanelKit = require(script.Parent.PanelKit)
+local SideBar = require(script.Parent.SideBar)
+local Theme = require(script.Parent.Theme)
 
 local TradePanel = {}
 
@@ -24,7 +27,7 @@ local trade = nil -- estado de la ventana (nil si no hay intercambio)
 local tradeReceivedAt = 0
 local lastRequestAt = 0
 
-local panel, tabs, views, tradeButton, requestsFrame
+local panel, tabs, views, tradeButton, requestsFrame, sideEntry
 local tradeRefs = {} -- referencias de la vista de intercambio
 local currentTab = "Players"
 local incomingFrames = {} -- [userId] = { Frame, Label, ExpiresAt, Name }
@@ -119,6 +122,7 @@ local function addItemRow(parent: Instance, item, order: number, actionText: str
 	row.BackgroundColor3 = Color3.fromRGB(45, 45, 54)
 	row.Parent = parent
 	Instance.new("UICorner").Parent = row
+	Theme.rarityGlow(row, rarity.UiColor)
 
 	local stripe = Instance.new("Frame")
 	stripe.Size = UDim2.new(0, 6, 1, 0)
@@ -128,7 +132,7 @@ local function addItemRow(parent: Instance, item, order: number, actionText: str
 	Instance.new("UICorner").Parent = stripe
 
 	local width = if actionText then -86 else -14
-	makeLabel(row, def.Name, UDim2.new(1, width, 0, 20), UDim2.fromOffset(12, 2), rarity.UiColor, 15)
+	Theme.rarityText(makeLabel(row, def.Name, UDim2.new(1, width, 0, 20), UDim2.fromOffset(12, 2), rarity.UiColor, 15), rarity.UiColor)
 	makeLabel(
 		row,
 		("%s · $%s/s"):format(rarity.DisplayName, NumberFormat.format(def.Income)),
@@ -467,48 +471,32 @@ end
 
 local function updateButton()
 	local reason = localBlockReason()
-	tradeButton.Text = if reason then "Intercambiar 🔒" else "Intercambiar"
-	tradeButton.BackgroundColor3 = if reason then GREY else Color3.fromRGB(40, 130, 150)
+	sideEntry.setLocked(reason ~= nil)
 end
 
 function TradePanel.init(gui: ScreenGui)
-	tradeButton = Instance.new("TextButton")
-	tradeButton.Name = "TradeButton"
-	tradeButton.AnchorPoint = Vector2.new(0, 1)
-	tradeButton.Position = UDim2.new(0, 462, 1, -40)
-	tradeButton.Size = UDim2.fromOffset(170, 50)
-	tradeButton.TextColor3 = Color3.new(1, 1, 1)
-	tradeButton.Font = Enum.Font.GothamBold
-	tradeButton.TextSize = 22
-	tradeButton.Parent = gui
-	Instance.new("UICorner").Parent = tradeButton
+	sideEntry = SideBar.add({ Name = "Trade", Icon = "🤝", Label = "Intercambio", Palette = Theme.Palette.Teal, Order = 6 })
+	tradeButton = sideEntry.Button
 
 	panel = Instance.new("Frame")
 	panel.Name = "TradePanel"
 	panel.AnchorPoint = Vector2.new(0.5, 0.5)
 	panel.Position = UDim2.fromScale(0.5, 0.5)
 	panel.Size = UDim2.fromOffset(640, 560)
-	panel.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
 	panel.Visible = false
 	panel.Parent = gui
-	Instance.new("UICorner").Parent = panel
-
-	makeLabel(panel, "Intercambios", UDim2.new(1, -50, 0, 40), UDim2.fromOffset(12, 4), Color3.new(1, 1, 1), 26, Enum.Font.GothamBlack)
-	local close = makeButton(panel, "X", RED, UDim2.fromOffset(32, 32), UDim2.new(1, -40, 0, 8))
-	close.Activated:Connect(function()
-		panel.Visible = false -- cerrar la ventana no cancela el intercambio (usa Cancelar)
-	end)
+	PanelKit.decorate(panel, "Intercambios", Theme.Palette.Teal) -- cerrar la ventana no cancela el intercambio (usa Cancelar)
 
 	tabs, views = {}, {}
 	for i, info in { { "Players", "Jugadores" }, { "Trade", "Intercambio" }, { "History", "Historial" } } do
-		local button = makeButton(panel, info[2], Color3.fromRGB(50, 50, 60), UDim2.fromOffset(140, 30), UDim2.fromOffset(12 + (i - 1) * 146, 48))
+		local button = makeButton(panel, info[2], Color3.fromRGB(50, 50, 60), UDim2.fromOffset(140, 30), UDim2.fromOffset(12 + (i - 1) * 146, 52))
 		tabs[info[1]] = button
 		button.Activated:Connect(function()
 			showTab(info[1])
 			refreshAll()
 		end)
 	end
-	local contentPos, contentSize = UDim2.fromOffset(12, 88), UDim2.new(1, -24, 1, -100)
+	local contentPos, contentSize = UDim2.fromOffset(12, 94), UDim2.new(1, -24, 1, -106)
 	views.Players = makeScroll(panel, contentPos, contentSize)
 	views.History = makeScroll(panel, contentPos, contentSize)
 	views.Trade = Instance.new("Frame")
